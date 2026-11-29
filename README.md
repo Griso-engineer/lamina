@@ -35,6 +35,21 @@ Firmitas (onglets de calcul, projets dans le navigateur, fiche NDC en PDF ou Wor
   SentryGlas® Xtra™), ou ω saisis ; distances h_m depuis le plan de symétrie du feuilleté (NF EN 16612) ; cas
   dédoublés verre extérieur / intérieur quand ω dépend de la position dans un vitrage isolant ; méthode EET de l'EN 19100-2 annexe A (η à partir de G et Ψ, ω équivalent).
   Reprise du classeur « Effective Thickness - prEN16612-2017 - LG », conforme à l'annexe D.
+- **Joint de scellement** : effort de traction dans le joint de scellement d'un vitrage isolant double ou triple
+  sous l'effet de la température de lame et de l'altitude, comparé aux seuils français.
+  - Méthode NF P 78-470 (2015) : pression de lame par la loi des gaz parfaits non linéarisée (double : racine
+    du trinôme, éq. 37-43 ; triple : Newton 2 × 2, § 10.2), plaque appuyée sur 4 côtés (coefficients α, γ, δ de
+    Timoshenko), réaction au milieu du grand côté R = δ·A·Δp (éq. 69-71) ; feuilletés avec ω = 0.
+  - Températures : forfaitaires FD P 78-468 tableaux 12-13 (DV1, DV2, TV1, TV2, avec contrôle de l'écart
+    d'altitude), températures des verres saisies ou température de lame saisie.
+  - Seuils : 1,12 N/mm (FD P 78-468 B.3.2, VI en feuillure) ; 0,95 N/mm pour les types B et C (CEKAL) ; ou saisi.
+  - VEC : hauteur de mastic d'un double vitrage, FD P 78-468 annexe C, partage NF EN 16612 tableau C.1,
+    combinaison BV8 ; collage structurel sur le verre extérieur : minimum de 6 mm.
+  - Limites : élasticité linéaire, joint infiniment raide, verres plats (bombés : éléments finis), pas de bilan
+    thermique intégré (EN 410 / EN 673), triples vitrages VEC non couverts ; E = 70 GPa et ν = 0,20 (NF P 78-470,
+    CEKAL), modifiables.
+  - Validation : 14 cas de la NF P 78-470 annexe C et des essais CEKAL (± 0,02 N/mm, § 11.3) et abaque CEKAL
+    Pvi 013js09 (169 cases), dans `tests.html` et `tests/igu-seal.test.mjs` (`node --test tests/`).
 - **Projets** : enregistrement dans le navigateur (localStorage), export / import .json, fiches NDC du projet.
 
 ## Classeurs d'origine et contre-vérification
