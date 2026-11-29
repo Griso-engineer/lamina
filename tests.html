@@ -22,6 +22,8 @@
 <script src="js/plate-ritz.js?v=825bff98"></script>
 <script src="js/predim-calc.js?v=12449c1a"></script>
 <script src="js/resistance-calc.js?v=3fd2a163"></script>
+<script src="js/igu-seal-calc.js"></script>
+<script src="tests/igu-seal-cases.js"></script>
 <script>
 (function () {
   const C = LaminaRoark, GL = LaminaGlass, AU = LaminaAudit;
@@ -190,6 +192,18 @@ const pv = LaminaEpaisseur.defaultState(); pv.il = 'pvb';  check('PVB sans G sai
   const Zg = Z.grid(30, 30);
   check('3 appuis simples + bord libre, a/b = 1 : β = 0,67', kS(Zg.sMax.v, 1500), 0.67, 1e-2);
   check('3 appuis simples + bord libre, a/b = 1 : α = 0,140', kW(Zg.wMax.v, 1500), 0.140, 1e-2);
+
+  // ------------------------------------------------------------------
+  title('G · Joint de scellement des vitrages isolants — NF P 78-470 annexe C et essais CEKAL (tolérance ± 0,02 N/mm, § 11.3)');
+  const SL = LaminaSeal, SK = LaminaSealCases;
+  [['33.1', 3.78], ['44.2', 5.04], ['55.2', 6.30], ['66.2', 7.56], ['444', 5.77]].forEach(([t, e]) => check(`e_eq du feuilleté ${t} (ω = 0)`, SL.parseGlass(t).eq, e, 2e-3));
+  check('δ carré ≈ 0,43', SL.coeffs(1, 1, 0).delta, 0.43, 1e-2);
+  check('δ pour B/A = 2 ≈ 0,509', SL.coeffs(1, 2, 0).delta, 0.509, 4e-3);
+  const checkAbs = (name, got, exp, tol) => { const ok = Math.abs(got - exp) <= tol; n++; if (!ok) fails++; rows.push(`<tr><td>${name}</td><td>${Number(got).toPrecision(5)}</td><td>${exp} ± ${tol}</td><td class="${ok ? 'ok' : 'ko'}">${ok ? 'OK' : 'ÉCART'}</td></tr>`); };
+  SK.CASES.forEach((c) => { const Rs = SL.compute(SK.state(c)); c.R.forEach((r, i) => checkAbs(`${c.name} — ${Rs.valid ? Rs.reactions[i].label : 'invalide'} [N/mm]`, Rs.valid ? Rs.reactions[i].R : NaN, r, SK.TOL)); });
+  let abMis = []; SK.range(150, 750).forEach((s1) => SK.range(150, 750).forEach((s2) => { const r = SL.compute(SK.abaqueState(s1, s2)).reactions[0].R, ko = r > 1.12, exp = (SK.ABAQUE_KO[s1] || []).includes(s2); if (ko !== exp) abMis.push(`${s1}×${s2} (${r.toFixed(3)})`); }));
+  rows.push(`<tr><td colspan="4" class="${abMis.length ? 'ko' : 'ok'}">Abaque CEKAL Pvi 013js09 (169 cases) : ${abMis.length ? 'écarts — ' + abMis.join(', ') : 'toutes les cases conformes'}</td></tr>`); n++; if (abMis.length) fails++;
+  [[200, 200, 1.01], [250, 250, 1.20], [250, 700, 1.13]].forEach(([x, y, r]) => checkAbs(`abaque ${x} × ${y} [N/mm]`, SL.compute(SK.abaqueState(x, y)).reactions[0].R, r, SK.TOL));
   document.getElementById('sum').innerHTML = `<p class="${fails ? 'ko' : 'ok'}">${n - fails} / ${n} tests réussis</p>`;
   document.getElementById('out').innerHTML = `<table><thead><tr><th>Test</th><th>Calculé</th><th>Attendu</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
   window.LAMINA_TESTS = { n, fails };
