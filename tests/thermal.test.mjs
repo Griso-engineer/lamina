@@ -61,6 +61,12 @@ test('couche : valeurs de la fiche restituées sur la feuille porteuse, dans les
   for (const [x, y] of [[a.tau, 0.59], [a.rho, 0.29], [a.rhop, 0.25], [b.rho, 0.25], [b.rhop, 0.29]]) assert.ok(Math.abs(x - y) < 1e-9);
   assert.equal(a.eExt, 0.03); assert.equal(b.eInt, 0.03);
 });
+test('bibliothèque : émissivité hémisphérique → ε_n, absorption d’un verre fabricant', () => {
+  assert.ok(Math.abs(OP.epsNormal(0.84) - 0.892) < 0.002);
+  assert.ok(Math.abs(OP.epsNormal(T.epsC(0.03)) - 0.03) < 1e-9);
+  const k = OP.kFromPane(0.871, 4);
+  assert.ok(Math.abs(OP.component([{ t: 'g', glass: 'prod', prod: { k }, e: 4 }]).tau - 0.871) < 1e-9);
+});
 test('lignes → composition, ordres invalides refusés', () => {
   const cz = { tau: 0.59, rho: 0.29, rhop: 0.25, eps: 0.03 };
   const ok = OP.toComp([{ t: 'g', glass: 'clear', e: 6 }, { t: 'c', gas: 'ar', e: 16 }, { t: 'k', kind: 'lowe', coat: cz }, { t: 'g', glass: 'clear', e: 4 }, { t: 'i', mat: 'PVB', e: 0.76 }, { t: 'g', glass: 'clear', e: 4 }]);

@@ -51,6 +51,20 @@
     return { t: A.t * B.t / D, f: A.f + A.t * A.t * B.f / D, b: B.b + B.t * B.t * A.b / D };
   }
   const stack = (Ls) => Ls.reduce((a, l) => add(a, l), { t: 1, f: 0, b: 0 });
+  /* Absorption d'une feuille : type générique, ou produit de bibliothèque (k déduit de son τ_e). */
+  const kOf = (x) => (x.glass === 'prod' && x.prod && x.prod.k >= 0 ? x.prod.k : (GLASS[x.glass] || GLASS.clear).k);
+  /* k [1/mm] d'un verre sans couche à partir de τ_e à l'épaisseur e (inversion de τ = (1−r)²T/(1−r²T²)). */
+  function kFromPane(tau, e, r = R_SURF) {
+    const a = r * r * tau, b = (1 - r) * (1 - r), T = (-b + Math.sqrt(b * b + 4 * a * tau)) / (2 * a);
+    return Math.max(0, -Math.log(Math.min(1, T)) / e);
+  }
+  /* ε_n à partir d'une émissivité hémisphérique (corrigée) : inversion de l'éq. 9 de la NF P 78-470.
+     Les émissivités de l'IGSDB sont hémisphériques (0,84 pour un verre sans couche, soit ε_n = 0,89). */
+  function epsNormal(ec) {
+    let x = Math.min(1, Math.max(0, ec));
+    for (let i = 0; i < 30; i++) { const fx = 1.2 * x - 0.54 * x * x + 0.28 * x * x * x - ec, d = 1.2 - 1.08 * x + 0.84 * x * x; x -= fx / d; }
+    return Math.min(1, Math.max(0, x));
+  }
   /* Verre monolithique sans couche. */
   const pane = (type, e) => stack([surf(), bulk((GLASS[type] || GLASS.clear).k, e), surf()]);
   /* Film de couche déduit du verre à couche (couche côté ext.) : τ, ρ côté couche, ρ′ côté verre, sur substrat. */
@@ -72,7 +86,7 @@
       const prev = els[j - 1], next = els[j + 1];
       if (x.t === 'g') {
         if (!prev) Ls.push(surf());
-        Ls.push(bulk((GLASS[x.glass] || GLASS.clear).k, +x.e));
+        Ls.push(bulk(kOf(x), +x.e));
         if (!next) Ls.push(surf());
       } else if (x.t === 'i') Ls.push(bulk((INTER[x.mat] || INTER.PVB).k, +x.e));
       else if (x.t === 'k') {
@@ -128,7 +142,7 @@
     return { ok: true, comp: { layers }, warnings: warn, n: groups.length };
   }
 
-  const api = { R_SURF, EPS_GLASS, SOURCES, GLASS, INTER, COAT_KINDS, COATS, GASES, FILL_NOTE, surf, bulk, add, stack, pane, film, component, toComp, coatOk };
+  const api = { R_SURF, EPS_GLASS, SOURCES, GLASS, INTER, COAT_KINDS, COATS, GASES, FILL_NOTE, surf, bulk, add, stack, pane, film, component, toComp, coatOk, kOf, kFromPane, epsNormal };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.LaminaOptics = api;
 })(typeof window !== 'undefined' ? window : null);
