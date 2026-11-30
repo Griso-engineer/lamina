@@ -35,6 +35,31 @@ Firmitas (onglets de calcul, projets dans le navigateur, fiche NDC en PDF ou Wor
   SentryGlas® Xtra™), ou ω saisis ; distances h_m depuis le plan de symétrie du feuilleté (NF EN 16612) ; cas
   dédoublés verre extérieur / intérieur quand ω dépend de la position dans un vitrage isolant ; méthode EET de l'EN 19100-2 annexe A (η à partir de G et Ψ, ω équivalent).
   Reprise du classeur « Effective Thickness - prEN16612-2017 - LG », conforme à l'annexe D.
+- **Build-Up** : composition d'un vitrage (simple, feuilleté, double, triple) et températures des verres et des
+  lames sous rayonnement solaire.
+  - Éditeur : saisie rapide (`6-16Ar-4`, `44.2-16Ar-6`, `55.2SG-16Ar90-5-16Ar90-6`, `10#2-16Ar-44.2` ; feuilleté
+    « 44.2 » = 4 + 4 mm et 2 × 0,38 mm de PVB, « SG » = SentryGlas 0,89 mm par film, « A » = PVB acoustique ;
+    lame « 16Ar » = argon 90 % ; « #n » = face portant la couche), tableau des couches synchronisé (ajout,
+    suppression, ordre, désactivation), coupe à l'échelle cliquable, libellé normalisé généré.
+  - Bibliothèque `data/glazing-library.json` : uniquement les produits « exemples » de la NF P 78-470 annexe C
+    (aucune donnée commerciale) ; produits personnels dans le navigateur, import / export JSON (même schéma),
+    recherche, filtre « mes produits ». Un produit est orienté automatiquement selon la face de couche indiquée.
+  - Moteur NF P 78-470 (2015) § 6 à 9 : absorptions effectives (éq. 3-8 ; dénominateur de l'éq. 5 sous sa forme
+    physique, la forme imprimée étant une coquille), émissivité corrigée (éq. 9), lames h_s = h_g + h_r
+    (éq. 10-15), gaz de l'annexe A (identiques à la NF EN 673:2024) et mélanges par fractions volumiques
+    (NF EN 673 éq. 10), h_e et h_i (éq. 18-21), bilan éq. 22-26, convergence au 1/100 de degré.
+  - Conditions : conventionnelles § 6.2.2 (35 / 25 °C, 800 W/m², vertical), réelles § 6.2.1 (Cahier CSTB 3242)
+    ou personnalisées ; inclinaison (A et n interpolés, h_ce / h_ci à 9 / 2,5 sous 60°).
+  - Affichage « Températures » : échelle bleu → rouge, profil T_ext → faces → T_int, T_m des lames, légende et
+    bandeau des conditions ; export SVG et PNG ; fiche NDC.
+  - Hypothèses et limites : régime permanent, valeurs optiques intégrées (NF EN 410 ; écarts de plusieurs degrés
+    possibles avec le calcul spectral), verre isotherme ; option « conduction dans le verre » (λ = 1,0 W/(m·K),
+    hors norme) ; doubles et triples vitrages (composant seul : α_e = α) ; pas de stores ni de protections
+    solaires (NF P 78-477-1), pas encore de Ug, g, τ_v (EN 673, EN 410) ni d'import IGDB.
+  - Indépendant du Joint de scellement : seuls les modules JS sont partagés (js/glazing-model.js,
+    js/glazing-library.js, js/thermal-calc.js, js/glazing-svg.js, sans DOM, testables sous Node).
+  - Validation : 8 cas de la NF P 78-470 annexe C (C.2.1 à C.3.4) à ± 1 °C et α_e à ± 0,0005, saisie rapide
+    aller-retour et épaisseurs totales, dans `tests.html` et `tests/thermal.test.mjs`.
 - **Joint de scellement** : effort de traction dans le joint de scellement d'un vitrage isolant double ou triple
   sous l'effet de la température de lame et de l'altitude, comparé aux seuils français.
   - Méthode NF P 78-470 (2015) : pression de lame par la loi des gaz parfaits non linéarisée (double : racine

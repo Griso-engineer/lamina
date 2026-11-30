@@ -406,3 +406,25 @@ ol.audit li b.sev.l { background: var(--paper-2); }
 label.field .tip { display: inline-block; width: 14px; height: 14px; line-height: 14px; text-align: center; border-radius: 50%; background: var(--paper-2); color: var(--muted); font-size: 10px; font-weight: 800; cursor: help; }
 @media (max-width: 1100px) { .sc-layout { grid-template-columns: minmax(0, 1fr); } .sc-out { position: static; } }
 @media (max-width: 680px) { .sc-figs { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- Build-Up : éditeur de composition, coupe, températures ---------- */
+.bu-layout { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1320px) { .bu-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+.bu-layout .sc-out { position: static; }
+@media (min-width: 1320px) { .bu-layout .sc-out { position: sticky; } }
+.bu-kpis .kpi { padding: 10px 12px 12px; }
+.bu-kpis .kpi span { font-size: clamp(20px, 2vw, 30px); }
+.bu-svg { border: 1px solid var(--line); background: #fff; padding: 6px; }
+.bu-svg.sm { margin-bottom: 12px; }
+.bu-svg svg [data-idx]:hover { fill: rgba(107, 143, 194, .14); }
+.bu-label { font-size: 12.5px; color: var(--muted); margin-top: 6px; font-variant-numeric: tabular-nums; }
+table.grid.bu-tbl select { padding: 4px 5px; font-size: 12.5px; border-color: var(--line); }
+table.grid.bu-tbl input { min-width: 0; }
+table.grid.bu-tbl tr { cursor: pointer; }
+table.grid.bu-tbl tr.gov td { background: #edf1f7; }
+table.grid.bu-tbl tr.bu-off td { opacity: .45; }
+table.grid.bu-tbl .btn.ghost { padding: 2px 4px; font-size: 13px; }
+.bu-detail { border-left: 3px solid var(--c-coral); padding: 10px 0 10px 14px; margin: 12px 0; }
+.bu-opt { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px 12px; }
+.bu-ro { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; font-size: 13px; }
+@media (max-width: 900px) { .bu-opt, .bu-ro { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
