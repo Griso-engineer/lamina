@@ -24,6 +24,11 @@
 <script src="js/resistance-calc.js?v=3fd2a163"></script>
 <script src="js/igu-seal-calc.js?v=d7b56022"></script>
 <script src="tests/igu-seal-cases.js"></script>
+<script src="js/glazing-model.js?v=cd22e6fc"></script>
+<script src="js/glazing-library.js?v=0fe32642"></script>
+<script src="js/thermal-calc.js?v=3fe915e4"></script>
+<script src="js/glazing-svg.js?v=9e16a1e7"></script>
+<script src="tests/thermal-cases.js"></script>
 <script>
 (function () {
   const C = LaminaRoark, GL = LaminaGlass, AU = LaminaAudit;
@@ -204,6 +209,31 @@ const pv = LaminaEpaisseur.defaultState(); pv.il = 'pvb';  check('PVB sans G sai
   let abMis = []; SK.range(150, 750).forEach((s1) => SK.range(150, 750).forEach((s2) => { const r = SL.compute(SK.abaqueState(s1, s2)).reactions[0].R, ko = r > 1.12, exp = (SK.ABAQUE_KO[s1] || []).includes(s2); if (ko !== exp) abMis.push(`${s1}×${s2} (${r.toFixed(3)})`); }));
   rows.push(`<tr><td colspan="4" class="${abMis.length ? 'ko' : 'ok'}">Abaque CEKAL Pvi 013js09 (169 cases) : ${abMis.length ? 'écarts — ' + abMis.join(', ') : 'toutes les cases conformes'}</td></tr>`); n++; if (abMis.length) fails++;
   [[200, 200, 1.01], [250, 250, 1.20], [250, 700, 1.13]].forEach(([x, y, r]) => checkAbs(`abaque ${x} × ${y} [N/mm]`, SL.compute(SK.abaqueState(x, y)).reactions[0].R, r, SK.TOL));
+  // ------------------------------------------------------------------
+  title('H · Build-Up — composition, bibliothèque, températures NF P 78-470 annexe C (± 1 °C ; α_e ± 0,0005)');
+  const CM = LaminaComp, TT = LaminaThermal, TK = LaminaThermalCases, LB = LaminaLib, SVG = LaminaSection;
+  const checkTxt = (name, ok, got) => { n++; if (!ok) fails++; rows.push(`<tr><td>${name}</td><td colspan="2">${got}</td><td class="${ok ? 'ok' : 'ko'}">${ok ? 'OK' : 'ÉCART'}</td></tr>`); };
+  TK.TEXTS.forEach(([txt, norm, tot]) => { let c = null, err = ''; try { c = CM.parse(txt); } catch (e) { err = e.message; }
+    checkTxt(`saisie « ${txt} » → « ${norm} »`, !!c && CM.serialize(c) === norm && CM.serialize(CM.parse(norm)) === norm, c ? CM.serialize(c) : err);
+    if (c) checkAbs(`épaisseur totale de « ${txt} » [mm]`, CM.totals(c).total, tot, 1e-9); });
+  TK.BAD.forEach((s) => { let msg = ''; try { CM.parse(s); } catch (e) { msg = e.message; } checkTxt(`saisie invalide « ${s} » refusée`, !!msg, msg || 'acceptée'); });
+  const fl = CM.parse('4#2').layers[0]; fl.opt = { tau: 0.62, rho: 0.22, rhop: 0.27, eExt: 0.89, eInt: 0.03 }; CM.flip(fl);
+  checkTxt('retournement d’un composant (ρ ↔ ρ′, ε, face de couche)', fl.opt.rho === 0.27 && fl.opt.eExt === 0.03 && fl.coat[0] === 'ext', JSON.stringify(fl.opt));
+  try {
+    const x = new XMLHttpRequest(); x.open('GET', 'data/glazing-library.json', false); x.send();
+    const j = JSON.parse(x.responseText); LB.setBase(j);
+    checkTxt(`bibliothèque : ${j.products.length} produits « Exemple NF P 78-470 », tous valides`, LB.all().length === j.products.length && LB.all().every((p) => /^Exemple NF P 78-470/.test(p.nom)), LB.all().length + ' produits');
+  } catch (e) { checkTxt('bibliothèque data/glazing-library.json', false, e.message); }
+  check('argon 20 °C : λ = 1,734·10⁻² (annexe A)', TT.gasProps({ g: 'ar', f: 1 }, 20).lam, 1.734e-2);
+  check('mélange argon 90 % : c = 0,9·519 + 0,1·1008 (NF EN 673 éq. 10)', TT.gasProps({ g: 'ar', f: 0.9 }, 20).c, 0.9 * 519 + 0.1 * 1008);
+  check('ε_c(0,89) = 0,8376 (éq. 9)', TT.epsC(0.89), 0.8376, 1e-3);
+  TK.CASES.forEach((c) => {
+    const R = TT.compute(TK.comp(CM, c), TK.cond(c));
+    c.ae.forEach((a, i) => checkAbs(`${c.id} — α_e${i + 1}`, R.valid ? R.ae[i] : NaN, a, TK.TOL_AE));
+    c.T.forEach((t, i) => checkAbs(`${c.id} — T verre ${i + 1} [°C]`, R.valid ? R.T[i] : NaN, t, TK.TOL_T));
+  });
+  const sv = SVG.svg(TK.comp(CM, TK.CASES[4]), { mode: 'comp' });
+  checkTxt('coupe SVG du triple C.3.1 : 5 couches cliquables', (sv.match(/data-idx="/g) || []).length === 5, (sv.match(/data-idx="/g) || []).length + ' zones');
   document.getElementById('sum').innerHTML = `<p class="${fails ? 'ko' : 'ok'}">${n - fails} / ${n} tests réussis</p>`;
   document.getElementById('out').innerHTML = `<table><thead><tr><th>Test</th><th>Calculé</th><th>Attendu</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
   window.LAMINA_TESTS = { n, fails };
