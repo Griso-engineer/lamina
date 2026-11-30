@@ -7,7 +7,7 @@ const S = require('../js/igu-seal-calc.js');
 const K = require('./igu-seal-cases.js');
 
 test('épaisseurs équivalentes des feuilletés (ω = 0)', () => {
-  for (const [t, e] of [['33.1', 3.78], ['44.2', 5.04], ['55.2', 6.30], ['66.2', 7.56], ['444', 5.77]]) assert.ok(Math.abs(S.parseGlass(t).eq - e) < 0.01, t);
+  for (const [t, e] of [['33.1', 3.78], ['44.2', 5.04], ['55.2', 6.30], ['66.2', 7.56], ['444', 5.77], ['10.5', 10.5], ['4+4', 5.04]]) assert.ok(Math.abs(S.parseGlass(t).eq - e) < 0.01, t);
 });
 test('coefficient δ (carré ≈ 0,43 ; B/A = 2 ≈ 0,509)', () => {
   assert.ok(Math.abs(S.coeffs(1, 1, 0).delta - 0.43) < 0.005);

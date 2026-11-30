@@ -25,21 +25,80 @@
 
   function defaultState() {
     return {
-      v: 1, kind: 'scellement', name: 'VI 1', n: 2, glass: ['6', '44.2', '4'], lames: [16, 16], a: 800, b: 1500, hb: 10,
+      v: 2, kind: 'scellement', name: 'VI 1', n: 2, glass: ['6', '4+4'], lames: [16], a: 800, b: 1500, hb: 10,
+      layers: [{ t: 'g', e: 6 }, { t: 'c', e: 16 }, { t: 'g', e: 4 }, { t: 'i', mat: 'PVB', e: 0.76 }, { t: 'g', e: 4 }],
       tMode: 'forfait', family: 'DV1', Tg: [43, 39, 35], Tl: [44, 48], altFab: 100, altPose: 400, Tfab: 15, dpMeteo: 0,
       pose: 'A', limCustom: 1, E: 70, nu: 0.2, bombe: false, incline: false, nonRect: false,
       vec: { on: true, Wdp: 1.5, sig: 0.14, hsc: 8, Th: 15, collage: false }
     };
   }
+
+  // ---------- composition : une ligne par élément (feuille, intercalaire, lame) ----------
+  const KINDS = [['g', 'Feuille de verre'], ['i', 'Intercalaire'], ['c', 'Lame de gaz']];
+  const INTER = { PVB: { label: 'PVB', e: 0.76 }, PVBA: { label: 'PVB acoustique', e: 0.76 }, SG: { label: 'SentryGlas', e: 0.89 }, SGX: { label: 'SentryGlas Xtra', e: 0.89 }, EVA: { label: 'EVA', e: 0.76 } };
+  const DEF_E = { g: 4, c: 16 };
+  const numS = (x) => String(Math.round(+x * 1000) / 1000);
+  /* Lignes → verres (monolithiques ou feuilletés) séparés par les lames ; contrôle de l'ordre des éléments. */
+  function build(layers) {
+    const L = (layers || []).filter((x) => x && (x.t === 'g' || x.t === 'i' || x.t === 'c'));
+    const comps = [], lames = [], err = new Set();
+    let cur = null;
+    if (!L.length) return { ok: false, msg: 'Composition vide : ajouter des éléments.' };
+    L.forEach((x, k) => {
+      const prev = L[k - 1], next = L[k + 1], e = Number(String(x.e).replace(',', '.'));
+      if (!(e > 0)) err.add('Épaisseur nulle ou manquante.');
+      if (x.t === 'g') {
+        if (prev && prev.t === 'g') err.add('Deux feuilles de verre se suivent : insérer un intercalaire (feuilleté) ou une lame.');
+        if (!cur) { cur = { plies: [], inters: [] }; comps.push(cur); }
+        cur.plies.push(e);
+      } else if (!prev || prev.t !== 'g' || !next || next.t !== 'g') {
+        err.add(x.t === 'i' ? 'Un intercalaire doit être placé entre deux feuilles de verre.' : 'Une lame doit être placée entre deux verres.');
+        if (x.t === 'c') cur = null;
+      } else if (x.t === 'i') cur.inters.push({ mat: INTER[x.mat] ? x.mat : 'PVB', e });
+      else { lames.push(e); cur = null; }
+    });
+    if (!err.size && (comps.length < 2 || comps.length > 3)) err.add(comps.length < 2 ? 'Vitrage isolant : au moins deux verres séparés par une lame.' : 'Au plus trois verres (triple vitrage).');
+    if (err.size) return { ok: false, msg: [...err].join(' ') };
+    return { ok: true, n: comps.length, comps, lames, glass: comps.map((c) => c.plies.map(numS).join('+')) };
+  }
+  /* Désignation d'un verre : « 6 », « 44.2 » (PVB en films de 0,38 mm), sinon « 8 + 8 (SentryGlas 1,52) ». */
+  function designation(c) {
+    if (c.plies.length === 1) return numS(c.plies[0]);
+    const one = c.plies.every((x) => Number.isInteger(x) && x >= 1 && x <= 9), m = c.inters[0].mat, e = c.inters[0].e, f = e / 0.38;
+    const same = c.inters.every((x) => x.mat === m && Math.abs(x.e - e) < 1e-9);
+    if (one && same && (m === 'PVB' || m === 'PVBA') && Math.abs(f - Math.round(f)) < 1e-6) return c.plies.join('') + '.' + Math.round(f) + (m === 'PVBA' ? ' A' : '');
+    return c.plies.map(numS).join(' + ') + ' (' + c.inters.map((x) => `${INTER[x.mat].label} ${fmtG(x.e, 2)}`).filter((v, i, a) => a.indexOf(v) === i).join(', ') + ')';
+  }
+  /* États antérieurs (verres en texte « 44.2 », lames en mm) → lignes. */
+  function fromOld(glass, lames, n) {
+    const k = n === 3 ? 3 : 2, out = [];
+    for (let i = 0; i < k; i++) {
+      const txt = String(glass[i] == null ? '4' : glass[i]), g = S.parseGlass(txt), fm = txt.match(/\.(\d)$/);
+      const plies = g ? g.plies : [4], ei = fm && g && g.lam ? +fm[1] * 0.38 : 0.76;
+      plies.forEach((p, j) => { if (j) out.push({ t: 'i', mat: 'PVB', e: Math.round(ei * 100) / 100 }); out.push({ t: 'g', e: p }); });
+      if (i < k - 1) out.push({ t: 'c', e: +lames[i] || 16 });
+    }
+    return out;
+  }
   function upgrade(s) {
+    if (!Array.isArray(s.layers)) s.layers = fromOld(s.glass || ['6', '44.2'], s.lames || [16, 16], s.n);
+    s.bombe = false; s.nonRect = false;   // options retirées de l'interface
     const d = defaultState();
     (function merge(dst, src) { Object.keys(src).forEach((k) => { if (dst[k] === undefined) dst[k] = src[k]; else if (src[k] && typeof src[k] === 'object' && !Array.isArray(src[k]) && dst[k] && typeof dst[k] === 'object') merge(dst[k], src[k]); }); })(s, d);
+    sync(s);
     return s;
   }
-  const compLabel = (s) => { const n = s.n === 3 ? 3 : 2, g = s.glass.slice(0, n), l = s.lames.slice(0, n - 1); return g.map((x, i) => x + (i < l.length ? ' / ' + l[i] : '')).join(' / '); };
+  /* Recopie la composition dans les champs lus par le moteur (n, glass, lames). */
+  function sync(s) { const B = build(s.layers); if (B.ok) Object.assign(s, { n: B.n, glass: B.glass, lames: B.lames }); return B; }
+  function calc(s) {
+    const B = sync(s);
+    if (!B.ok) return { valid: false, warnings: ['Composition : ' + B.msg], info: [], B };
+    const R = S.compute(s); R.B = B; return R;
+  }
+  const compLabel = (s) => { const B = build(s.layers); return B.ok ? B.comps.map((c, i) => designation(c) + (i < B.lames.length ? ' / ' + numS(B.lames[i]) : '')).join(' / ') : '—'; };
   function summary(stt) {
     try {
-      const R = S.compute(stt);
+      const R = calc(stt);
       return { type: 'Joint de scellement', sec: `${stt.a} × ${stt.b} mm · ${compLabel(stt)}`, gov: R.valid ? `${R.gov.label} : R = ${fmt(R.gov.R, 2)} ≤ ${fmt(R.lim, 2)} N/mm` : 'Données invalides', max: R.valid ? R.max : null };
     } catch (e) { return null; }
   }
@@ -52,34 +111,55 @@
   // ======================================================================
   //  SCHÉMAS
   // ======================================================================
-  /* Coupe du vitrage isolant : verres, lames, joints ; flèches de pression et état du joint (tendu / comprimé). */
-  function section(R, W = 420, H = 250) {
-    const n = R.n, gl = R.e.map((e) => e * 1000), lm = R.lames.map((x) => x * 1000);
-    const tot = gl.reduce((t, x) => t + x, 0) + lm.reduce((t, x) => t + x, 0), k = Math.min(9, (W - 160) / tot), x0 = (W - tot * k) / 2, top = 46, bot = H - 52;
-    let s = '', x = x0, gx = [];
-    for (let i = 0; i < n; i++) {
-      const w = Math.max(5, gl[i] * k);
-      s += `<rect x="${x}" y="${top}" width="${w}" height="${bot - top}" fill="${GLASS}" stroke="${INK}" stroke-width="1.2"/>`;
-      s += `<text x="${x + w / 2}" y="${top - 8}" font-size="10.5" text-anchor="middle" fill="${MUTED}">verre ${i + 1}</text>`;
-      gx.push([x, x + w]); x += w;
-      if (i < n - 1) {
-        const lw = lm[i] * k, cav = R.cavities[i], over = cav.dp > 0, r = R.reactions[n === 2 ? 0 : i];
-        // joints de scellement haut et bas
-        const col = r.R > 0 ? RED : BLUE;
-        s += `<rect x="${x}" y="${top}" width="${lw}" height="12" fill="${col}" opacity=".85"/><rect x="${x}" y="${bot - 12}" width="${lw}" height="12" fill="${col}" opacity=".85"/>`;
-        s += `<rect x="${x}" y="${top + 12}" width="${lw}" height="7" fill="#999"/><rect x="${x}" y="${bot - 19}" width="${lw}" height="7" fill="#999"/>`;
-        // flèches de pression dans la lame
-        const cy = (top + bot) / 2, cx = x + lw / 2, len = Math.min(lw / 2 - 3, 18), dir = over ? 1 : -1;
-        [-1, 1].forEach((sd) => { const xa = cx + sd * (over ? 2 : len + 2), xb = cx + sd * (over ? len + 2 : 2); s += `<line x1="${xa}" y1="${cy}" x2="${xb}" y2="${cy}" stroke="${INK}" stroke-width="1.6"/><path d="M${xb} ${cy} l${-sd * 6} -4 v8 z" fill="${INK}"/>`; });
-        s += `<text x="${cx}" y="${cy + 26}" font-size="10.5" text-anchor="middle" fill="${INK}">Δp = ${fmt(cav.dp / 1000, 2)} kPa</text>`;
-        s += `<text x="${cx}" y="${bot + 18}" font-size="10.5" font-weight="700" text-anchor="middle" fill="${col}">${r.R > 0 ? 'joint tendu' : 'joint comprimé'}</text>`;
-        void dir;
-        x += lw;
+  /* Coupe : détail du bord supérieur à l'échelle (verres, intercalaires de feuilleté, lames avec intercalaire de bord
+     et joint de scellement sur h_b), flèches de pression et état du joint (tendu / comprimé). */
+  const C_GLASS = '#dbe6f3', C_GLASS_S = '#5b7fae', C_INTER = '#3d4650', C_GAP = '#fbf1c7', C_SEAL = '#7d7c78', C_SPACER = '#b8b7b2';
+  const SPACER_H = 6.5;   // hauteur courante d'un intercalaire de bord [mm] (représentation seulement)
+  function section(R, W = 500) {
+    const B = R.B, hb = R.hb * 1000;
+    const segs = [];
+    B.comps.forEach((c, i) => {
+      c.plies.forEach((p, j) => { if (j) segs.push({ k: 'i', e: c.inters[j - 1].e, mat: c.inters[j - 1].mat }); segs.push({ k: 'g', e: p, ci: i }); });
+      if (i < B.lames.length) segs.push({ k: 'c', e: B.lames[i], li: i });
+    });
+    const tot = segs.reduce((t, x) => t + x.e, 0), D = Math.max(24, hb * 2.4 + 6);
+    const mL = 46, mR = 160, k = Math.min(10, (W - mL - mR) / tot, 230 / D), y0 = 52, y1 = y0 + D * k;
+    let x = mL + (W - mL - mR - tot * k) / 2;
+    segs.forEach((sg) => { sg.w = Math.max(sg.k === 'i' ? 2 : 1, sg.e * k); sg.x = x; x += sg.w; });
+    const x0 = segs[0].x, x1 = x, sp = Math.min(SPACER_H, hb * 0.65), seal = hb - sp;
+    let s = '', over = '';
+    segs.forEach((sg) => {
+      if (sg.k === 'g') s += `<rect x="${sg.x}" y="${y0}" width="${sg.w}" height="${y1 - y0}" fill="${C_GLASS}" stroke="${C_GLASS_S}" stroke-width="0.9"/>`;
+      else if (sg.k === 'i') s += `<rect x="${sg.x}" y="${y0}" width="${sg.w}" height="${y1 - y0}" fill="${C_INTER}"/>`;
+      else {
+        const cav = R.cavities[sg.li], r = R.reactions[R.n === 2 ? 0 : sg.li], col = r.R > 0 ? RED : BLUE, over0 = cav.dp > 0;
+        const ys = y0 + seal * k, yg = y0 + hb * k;
+        s += `<rect x="${sg.x}" y="${yg}" width="${sg.w}" height="${y1 - yg}" fill="${C_GAP}"/>`;
+        s += `<rect x="${sg.x}" y="${y0}" width="${sg.w}" height="${seal * k}" fill="${C_SEAL}" stroke="${col}" stroke-width="1.6"/>`;
+        s += `<rect x="${sg.x + 0.8}" y="${ys}" width="${sg.w - 1.6}" height="${sp * k}" fill="${C_SPACER}"/>`;
+        s += `<line x1="${sg.x + 0.6}" y1="${ys}" x2="${sg.x + 0.6}" y2="${yg}" stroke="${INK}" stroke-width="1.2"/><line x1="${sg.x + sg.w - 0.6}" y1="${ys}" x2="${sg.x + sg.w - 0.6}" y2="${yg}" stroke="${INK}" stroke-width="1.2"/>`;
+        // flèches de pression dans la lame (même annotation qu'auparavant)
+        const cy = yg + (y1 - yg) * 0.45, cx = sg.x + sg.w / 2, len = Math.max(4, Math.min(sg.w / 2 - 4, 18));
+        [-1, 1].forEach((sd) => { const xa = cx + sd * (over0 ? 2 : len + 2), xb = cx + sd * (over0 ? len + 2 : 2); over += `<line x1="${xa}" y1="${cy}" x2="${xb}" y2="${cy}" stroke="${INK}" stroke-width="1.6"/><path d="M${xb} ${cy} l${-sd * 6} -4 v8 z" fill="${INK}"/>`; });
+        over += `<text x="${cx}" y="${cy + 24}" font-size="${sg.w < 84 ? 9 : 10.5}" text-anchor="middle" fill="${INK}" stroke="${C_GAP}" stroke-width="3" paint-order="stroke">Δp = ${fmt(cav.dp / 1000, 2)} kPa</text>`;
+        over += `<text x="${cx}" y="${y0 - 10}" font-size="10.5" font-weight="700" text-anchor="middle" fill="${col}">${r.R > 0 ? 'joint tendu' : 'joint comprimé'}</text>`;
       }
-    }
-    s += `<text x="${x0 - 8}" y="${(top + bot) / 2}" font-size="11" text-anchor="end" fill="${MUTED}">ext.</text><text x="${x + 8}" y="${(top + bot) / 2}" font-size="11" fill="${MUTED}">int.</text>`;
-    s += `<text x="${W / 2}" y="${H - 8}" font-size="10" text-anchor="middle" fill="${MUTED}">coupe dilatée — rouge : joint tendu, bleu : comprimé ; gris : intercalaire</text>`;
-    return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block;margin:0 auto" font-family="Inter, sans-serif">${s}</svg>`;
+      s += `<text x="${sg.x + sg.w / 2}" y="${y1 + 30}" font-size="9.5" text-anchor="middle" fill="${MUTED}">${sg.k === 'i' ? '' : fmtG(sg.e, 2)}</text>`;
+    });
+    // rupture : la coupe ne montre que le haut du vitrage
+    const zz = []; for (let xx = x0 - 6, i = 0; xx <= x1 + 6; xx += 8, i++) zz.push(`${xx},${y1 + (i % 2 ? 5 : -5)}`);
+    s += `<polygon points="${x0 - 8},${y1 + 12} ${zz.join(' ')} ${x1 + 8},${y1 + 12}" fill="#fff"/><polyline points="${zz.join(' ')}" fill="none" stroke="${INK}" stroke-width="0.9"/>`;
+    // cote h_b et repères
+    const xd = x1 + 16;
+    s += `<line x1="${x1}" y1="${y0}" x2="${xd + 6}" y2="${y0}" stroke="${MUTED}" stroke-width="0.6"/><line x1="${x1}" y1="${y0 + hb * k}" x2="${xd + 6}" y2="${y0 + hb * k}" stroke="${MUTED}" stroke-width="0.6" stroke-dasharray="2 2"/>`;
+    s += `<line x1="${xd}" y1="${y0}" x2="${xd}" y2="${y0 + hb * k}" stroke="${INK}" stroke-width="1"/><path d="M${xd} ${y0} l-3 6 h6 z M${xd} ${y0 + hb * k} l-3 -6 h6 z" fill="${INK}"/>`;
+    s += `<text x="${xd + 8}" y="${y0 + hb * k / 2 + 4}" font-size="10.5" fill="${INK}">h<tspan font-size="8" dy="2">b</tspan><tspan dy="-2"> = ${fmtG(hb, 1)} mm</tspan></text>`;
+    s += `<text x="${xd + 8}" y="${y0 + hb * k / 2 + 18}" font-size="9" fill="${MUTED}">joint + intercalaire de bord</text>`;
+    s += `<text x="${x0 - 10}" y="${(y0 + y1) / 2}" font-size="11" text-anchor="end" fill="${MUTED}">ext.</text><text x="${x1 + 10}" y="${y1 - 8}" font-size="11" fill="${MUTED}">int.</text>`;
+    s += `<text x="${(x0 + x1) / 2}" y="${y0 - 28}" font-size="10" text-anchor="middle" fill="${MUTED}">bord supérieur du vitrage, à l’échelle</text>`;
+    const H = y1 + 74;
+    s += `<text x="${W / 2}" y="${H - 22}" font-size="10" text-anchor="middle" fill="${MUTED}">gris foncé : joint de scellement · gris clair : intercalaire de bord</text><text x="${W / 2}" y="${H - 8}" font-size="10" text-anchor="middle" fill="${MUTED}">contour rouge : joint tendu · bleu : joint comprimé</text>`;
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" style="max-width:${W}px;display:block;margin:0 auto" font-family="Inter, sans-serif"><rect width="${W}" height="${H}" fill="#fff"/>${s}${over}</svg>`;
   }
   /* Plan : dimensions de calcul A × B et point de réaction maximale (milieu du grand côté). */
   function plan(R, W = 300, H = 230) {
@@ -102,13 +182,20 @@
   // ======================================================================
   function render(app) {
     const { p } = A().crumbK('scellement');
+    sync(st);
     const n = st.n === 3 ? 3 : 2, fams = Object.entries(S.FAMILIES).filter(([, f]) => f.n === n);
     if (!S.FAMILIES[st.family] || S.FAMILIES[st.family].n !== n) st.family = fams[0][0];
-    const comp = [];
-    for (let i = 0; i < n; i++) {
-      comp.push(`<tr><td class="rowh">Verre ${i + 1}${i === 0 ? ' <small>(ext.)</small>' : i === n - 1 ? ' <small>(int.)</small>' : ''}</td><td><input type="text" data-sc="glass.${i}" value="${esc(st.glass[i])}" style="text-align:left;min-width:90px" title="Monolithique : 6 ; feuilleté : 44.2, 66.2, 444, 10+10"></td><td class="ro" id="scEq${i}"></td></tr>`);
-      if (i < n - 1) comp.push(`<tr><td class="rowh">Lame ${i + 1}</td><td><input type="number" step="any" data-sc="lames.${i}" value="${esc(st.lames[i])}"></td><td class="ro"><small class="muted">mm</small></td></tr>`);
-    }
+    // une ligne par élément ; repères : feuilles, intercalaires et lames numérotés
+    const cnt = { g: 0, i: 0, c: 0 }, nm = { g: 'Feuille', i: 'Intercalaire', c: 'Lame' };
+    const plus = (i, title) => `<button type="button" class="btn-plus" data-slact="ins" data-i="${i}" title="${title}" aria-label="${title}">+</button>`;
+    const rows = st.layers.map((x, i) => {
+      const kind = `<select data-sl="${i}:t">${KINDS.map(([k, l]) => `<option value="${k}"${k === x.t ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
+      const type = x.t === 'i' ? `<select data-sl="${i}:mat">${Object.entries(INTER).map(([k, v]) => `<option value="${k}"${k === x.mat ? ' selected' : ''}>${v.label}</option>`).join('')}</select>` : '<span class="muted">—</span>';
+      const b = (a, t, title, dis) => `<button type="button" class="btn sm ghost" data-slact="${a}" data-i="${i}" title="${title}"${dis ? ' disabled' : ''}>${t}</button>`;
+      return `<tr><td class="rowh">${nm[x.t]} ${++cnt[x.t]}${i === 0 ? ' <small>(ext.)</small>' : i === st.layers.length - 1 ? ' <small>(int.)</small>' : ''}</td><td>${kind}</td><td>${type}</td>
+        <td><input type="number" step="any" min="0" data-sl="${i}:e" value="${esc(x.e)}" style="width:76px"></td>
+        <td style="white-space:nowrap">${plus(i, 'Insérer un élément en dessous')}${b('up', '↑', 'Monter', i === 0)}${b('down', '↓', 'Descendre', i === st.layers.length - 1)}${b('del', '✕', 'Supprimer', st.layers.length <= 1)}</td></tr>`;
+    }).join('');
     const tm = st.tMode;
     const tFields = tm === 'forfait'
       ? `${field('Famille (FD P 78-468)', sel('family', fams.map(([k, f]) => [k, f.label]), { rr: true }), '', `lame : ${S.FAMILIES[st.family].T.map((t) => t + ' °C').join(' / ')} · ΔH ≤ ± ${S.FAMILIES[st.family].dH} m`, 'Températures forfaitaires d’été, FD P 78-468 tableaux 12 et 13')}`
@@ -124,18 +211,19 @@
         <button class="btn primary" data-scact="report">Fiche NDC ↗</button>
       </div>
       <div class="sc-layout"><div class="sc-in">
-        ${blockHead('01', 'Composition', 'Verres de l’extérieur vers l’intérieur ; feuilleté pris avec ω = 0 (e<sub>eq</sub> = (Σe<sub>i</sub>³)<sup>1/3</sup>).')}
+        ${blockHead('01', 'Composition', 'Une ligne par élément, de l’extérieur vers l’intérieur : feuille de verre, intercalaire de feuilleté ou lame de gaz. Feuilleté pris avec ω = 0 (e<sub>eq</sub> = (Σe<sub>i</sub>³)<sup>1/3</sup>).')}
         <div class="fields">${field('Repère', inp('name', { type: 'text', ph: 'ex. VI façade sud' }))}</div>
-        <div style="margin:12px 0">${['2', '3'].map((v) => `<button type="button" class="chip${String(n) === v ? ' on' : ''}" data-scact="n" data-v="${v}">${v === '2' ? 'Double vitrage' : 'Triple vitrage'}</button>`).join('')}</div>
-        <div class="tbl-wrap"><table class="grid"><thead><tr><th class="rowh">Composant</th><th>Saisie</th><th>e<sub>eq</sub> [mm]</th></tr></thead><tbody>${comp.join('')}</tbody></table></div>
-        <div class="fields" style="margin-top:12px">${field('Côté a', inp('a'), 'mm', '', 'Dimension hors tout du vitrage')}${field('Côté b', inp('b'), 'mm', '', 'Dimension hors tout du vitrage')}${field('h<sub>b</sub>', inp('hb'), 'mm', 'A = a − 2h<sub>b</sub>', 'Hauteur du joint retranchée de chaque côté : 10 mm par défaut (NF P 78-470)')}</div>
+        <div class="tbl-wrap" style="margin-top:12px"><table class="grid sc-comp"><thead><tr><th class="rowh">Élément</th><th>Nature</th><th>Type</th><th>Épaisseur [mm]</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+        <div style="display:flex;align-items:center;gap:8px;margin:8px 0 4px">${plus(st.layers.length - 1, 'Ajouter un élément')}<span class="muted" style="font-size:12.5px">Ajouter un élément</span></div>
+        <div id="scCompSum" class="sc-compsum"></div>
+        <div class="fields" style="margin-top:12px">${field('Côté a', inp('a'), 'mm', '', 'Dimension hors tout du vitrage')}${field('Côté b', inp('b'), 'mm', '', 'Dimension hors tout du vitrage')}</div>
         ${blockHead('02', 'Conditions', 'Températures, altitudes de fabrication et de pose, type de pose (seuil de réaction).')}
         <div class="fields wide">${field('Températures', sel('tMode', [['forfait', '1 · Forfaitaires FD P 78-468 (été)'], ['verres', '2 · Températures des verres saisies'], ['lame', '3 · Température de lame saisie']], { rr: true }), '', '', 'Mode 1 : tableaux 12-13 du FD P 78-468 ; modes 2-3 : températures issues d’un calcul thermique (NF P 78-470 / 78-477-1)')}</div>
         <div class="fields" style="margin-top:12px">${tFields}</div>
         <div class="fields" style="margin-top:12px">${field('Altitude de fabrication', inp('altFab'), 'm', '', 'Défaut 100 m')}${field('Altitude de pose', inp('altPose'), 'm', '', 'Défaut 400 m ; ou altitude de transit si plus défavorable')}${field('T de fabrication', inp('Tfab'), '°C', '', 'Défaut 15 °C (fabrication en hiver, vérification en été)')}</div>
         <div class="fields wide" style="margin-top:12px">${field('Type de pose', sel('pose', Object.entries(S.POSES).map(([k, x]) => [k, x.lim ? `${x.label} — ${fmt(x.lim, 2)} N/mm` : x.label]), { rr: true }), '', '', 'Seuil de réaction : 1,12 N/mm (FD P 78-468 B.3.2) ; 0,95 N/mm pour les VI de type B et C (CEKAL)')}${st.pose === 'custom' ? field('Seuil', inp('limCustom'), 'N/mm') : ''}</div>
-        <div style="margin-top:12px;display:flex;flex-direction:column;gap:6px">${chk('bombe', 'Vitrage bombé', false, 'Hors NF P 78-470')}${chk('incline', 'Paroi inclinée ou store', false, 'Thermique selon NF P 78-477-1')}${chk('nonRect', 'Forme non rectangulaire', false, 'Rectangle équivalent, NF P 78-470 § 5.4')}</div>
-        <details class="fold" style="margin-top:12px"><summary>Paramètres avancés</summary><div class="fields" style="padding-bottom:12px">${field('Module E', inp('E'), 'GPa', '', '70 GPa (NF P 78-470, CEKAL)')}${field('Coefficient ν', inp('nu'), '', '', '0,20 (NF P 78-470, CEKAL) ; les autres onglets de Lamina utilisent 0,23 (FD P 78-468)')}${field('Δp météo', inp('dpMeteo'), 'kPa', '', 'Variation de pression barométrique au lieu de pose ; 0 par défaut')}</div></details>
+        <div style="margin-top:12px;display:flex;flex-direction:column;gap:6px">${chk('incline', 'Paroi inclinée ou store', false, 'Thermique selon NF P 78-477-1')}</div>
+        <details class="fold" style="margin-top:12px"><summary>Paramètres avancés</summary><div class="fields" style="padding-bottom:12px">${field('h<sub>b</sub> — joint de bord', inp('hb'), 'mm', 'A = a − 2h<sub>b</sub> ; 10 mm (NF P 78-470)', 'Hauteur du joint de bord (intercalaire + joint de scellement) mesurée depuis le chant du verre. La NF P 78-470 la retranche des dimensions pour obtenir la partie libre de chaque verre (A × B) et le volume de la lame. À ne modifier que pour un joint de bord inhabituel.')}${field('Module E', inp('E'), 'GPa', '', '70 GPa (NF P 78-470, CEKAL)')}${field('Coefficient ν', inp('nu'), '', '', '0,20 (NF P 78-470, CEKAL) ; les autres onglets de Lamina utilisent 0,23 (FD P 78-468)')}${field('Δp météo', inp('dpMeteo'), 'kPa', '', 'Variation de pression barométrique au lieu de pose ; 0 par défaut')}</div></details>
         ${vecShown ? `${blockHead('03', 'VEC — hauteur de mastic', 'Double vitrage en VEC : FD P 78-468 annexe C, partage des charges NF EN 16612 tableau C.1, combinaison BV8 (vent en dépression).')}
         <div style="margin-bottom:10px">${chk('vec.on', 'Vérifier la hauteur de mastic de scellement', true)}</div>
         ${st.vec.on ? `<div class="fields">${field('W<sub>dp</sub> (dépression ELS)', inp('vec.Wdp'), 'kPa', '', 'Pression de vent en dépression sur la paroi (valeur de service, pondérée par 1,5 dans BV8)')}${field('σ<sub>des</sub>', inp('vec.sig'), 'MPa', '', 'Contrainte admissible en traction du mastic : 0,14 MPa par défaut')}${field('h<sub>sc</sub> prévu', inp('vec.hsc'), 'mm', '', 'Hauteur de mastic prévue')}${field('T lame hiver', inp('vec.Th'), '°C', '', '15 °C par défaut (note 2 du FD P 78-468 B.3.2)')}</div>
@@ -147,10 +235,16 @@
   }
 
   function refresh() {
-    const R = S.compute(st);
+    const R = calc(st);
     const cn = $('#scCrumb'); if (cn) cn.textContent = st.name || 'Sans nom';
     const dd = $('#scDirty'); if (dd) dd.textContent = dirty ? 'modifié · non enregistré' : '';
-    for (let i = 0; i < 3; i++) { const e = $('#scEq' + i); if (e) { const g = S.parseGlass(st.glass[i]); e.innerHTML = g ? `${fmt(g.eq, 2)}${g.lam ? ` <small class="muted">(${g.plies.join(' + ')})</small>` : ''}` : '<span style="color:var(--c-red)">?</span>'; } }
+    const cs = $('#scCompSum');
+    if (cs) {
+      const B = R.B || build(st.layers);
+      cs.innerHTML = B.ok
+        ? `<b>${B.n === 3 ? 'Triple' : 'Double'} vitrage ${esc(compLabel(st))}</b> · épaisseur ${fmtG(st.layers.reduce((t, x) => t + (+x.e || 0), 0), 2)} mm<br>${B.comps.map((c, i) => { const g = S.parseGlass(B.glass[i]); return `verre ${i + 1} : ${c.plies.length > 1 ? 'feuilleté ' + c.plies.map(numS).join(' + ') : 'monolithique ' + numS(c.plies[0])} mm, e<sub>eq</sub> = ${g ? fmt(g.eq, 2) : '?'} mm`; }).join(' ; ')}`
+        : `<span style="color:var(--c-red)">${sub(B.msg)}</span>`;
+    }
     const v = $('#scVerdict'), out = $('#scOut');
     if (!R.valid) { if (v) v.innerHTML = '<span class="verdict ko">— <small>données invalides</small></span>'; if (out) out.innerHTML = R.warnings.map((x) => `<p class="note warn">${sub(x)}</p>`).join(''); return; }
     if (v) v.innerHTML = `<span class="verdict ${R.max <= 1 ? 'ok' : 'ko'}">${pct(R.max)} <small>${R.max <= 1 ? 'conforme' : 'non conforme'}</small></span>`;
@@ -209,7 +303,7 @@
   // ======================================================================
   function page(state, project, idx, total, opts) {
     const s = upgrade(JSON.parse(JSON.stringify(state)));
-    const R = S.compute(s);
+    const R = calc(s);
     if (!R.valid) return `<section class="rp-page"><p>${esc(s.name)} : données invalides.</p></section>`;
     const date = new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: 'long', year: 'numeric' });
     let n = 0; const H2 = (t) => `<h2><span class="n">${++n}</span>${t}</h2>`;
@@ -228,8 +322,19 @@
   //  ÉVÉNEMENTS
   // ======================================================================
   function bind(app) {
+    const rerender = () => { dirty = true; persist(); const y = window.scrollY; render(app); window.scrollTo(0, y); };
+    const next = (t) => (t === 'g' ? 'c' : 'g');   // élément proposé après une feuille : une lame ; sinon une feuille
     const onEdit = (e) => {
-      const t = e.target; if (!t.dataset || !t.dataset.sc || t.closest('.modal')) return;
+      const t = e.target;
+      if (t.dataset && t.dataset.sl) {
+        const [si, key] = t.dataset.sl.split(':'), x = st.layers[+si]; if (!x) return;
+        if (key === 'e') { x.e = t.value === '' ? '' : Number(String(t.value).replace(',', '.')); dirty = true; persist(); refresh(); return; }
+        if (e.type !== 'change') return;
+        if (key === 't') { x.t = t.value; x.e = t.value === 'i' ? INTER.PVB.e : DEF_E[t.value]; if (t.value === 'i') x.mat = 'PVB'; else delete x.mat; }
+        if (key === 'mat') { x.mat = t.value; x.e = INTER[t.value].e; }
+        rerender(); return;
+      }
+      if (!t.dataset || !t.dataset.sc || t.closest('.modal')) return;
       if (e.type === 'input' && (t.tagName === 'SELECT' || t.type === 'checkbox')) return;
       set(t.dataset.sc, t.type === 'checkbox' ? t.checked : t.value);
       dirty = true; persist();
@@ -239,10 +344,18 @@
     app.addEventListener('input', onEdit);
     app.addEventListener('change', onEdit);
     app.addEventListener('click', async (e) => {
+      const sb = e.target.closest('[data-slact]');
+      if (sb) {
+        const a = sb.dataset.slact, i = +sb.dataset.i, L = st.layers;
+        if (a === 'ins') { const t = L[i] ? next(L[i].t) : 'g'; L.splice(i + 1, 0, t === 'g' ? { t: 'g', e: DEF_E.g } : { t: 'c', e: DEF_E.c }); }
+        else if (a === 'up' && i > 0) [L[i - 1], L[i]] = [L[i], L[i - 1]];
+        else if (a === 'down' && i < L.length - 1) [L[i + 1], L[i]] = [L[i], L[i + 1]];
+        else if (a === 'del' && L.length > 1) L.splice(i, 1);
+        rerender(); return;
+      }
       const b = e.target.closest('[data-scact]'); if (!b) return;
       const a = b.dataset.scact, y = window.scrollY;
-      if (a === 'n') { st.n = +b.dataset.v; dirty = true; persist(); render(app); window.scrollTo(0, y); }
-      else if (a === 'save' || a === 'saveas') { const ok = await A().saveItem('scellement', st, a === 'saveas'); if (ok) { dirty = false; persist(); render(app); window.scrollTo(0, y); } }
+      if (a === 'save' || a === 'saveas') { const ok = await A().saveItem('scellement', st, a === 'saveas'); if (ok) { dirty = false; persist(); render(app); window.scrollTo(0, y); } }
       else if (a === 'new') {
         if (dirty && !(await A().confirmBox('Nouveau vitrage isolant', 'Les modifications non enregistrées seront perdues. Continuer ?'))) return;
         st = defaultState(); A().newItem('scellement'); dirty = false; persist(); render(app);
