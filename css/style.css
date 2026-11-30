@@ -409,9 +409,9 @@ label.field .tip { display: inline-block; width: 14px; height: 14px; line-height
 
 /* ---------- Build-Up : éditeur de composition, coupe, températures ---------- */
 .bu-layout { grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 1320px) { .bu-layout { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+@media (min-width: 1560px) { .bu-layout { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); } }
 .bu-layout .sc-out { position: static; }
-@media (min-width: 1320px) { .bu-layout .sc-out { position: sticky; } }
+@media (min-width: 1560px) { .bu-layout .sc-out { position: sticky; } }
 .bu-kpis .kpi { padding: 10px 12px 12px; }
 .bu-kpis .kpi span { font-size: clamp(20px, 2vw, 30px); }
 .bu-svg { border: 1px solid var(--line); background: #fff; padding: 6px; }
@@ -436,3 +436,4 @@ table.grid.bu-tbl .btn.ghost { padding: 2px 4px; font-size: 13px; }
 table.grid.sc-comp select { padding: 4px 5px; font-size: 12.5px; border-color: var(--line); }
 table.grid.sc-comp td { vertical-align: middle; }
 .sc-compsum { font-size: 12.5px; color: var(--ink-2); line-height: 1.5; margin-top: 6px; }
+.bu-layout table.grid.sc-comp { min-width: 0; width: 100%; max-width: 880px; }

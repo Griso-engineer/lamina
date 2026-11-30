@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
 const M = require('../js/glazing-model.js');
 const T = require('../js/thermal-calc.js');
-const LIB = require('../js/glazing-library.js');
+const OP = require('../js/glazing-optics.js');
 const SV = require('../js/glazing-svg.js');
 const K = require('./thermal-cases.js');
 
@@ -48,15 +48,27 @@ test('avertissements : lame hors 6-24 mm, propriétés manquantes, plus de 3 com
   assert.ok(w.some((x) => /propriétés optiques/.test(x)));
 });
 
-// ---------- bibliothèque ----------
-test('bibliothèque : exemples NF P 78-470 uniquement, tous valides', () => {
-  const j = JSON.parse(readFileSync(new URL('../data/glazing-library.json', import.meta.url), 'utf8'));
-  assert.equal(j.products.filter((p) => LIB.clean(p).p).length, j.products.length);
-  LIB.setBase(j);
-  assert.ok(LIB.all().every((p) => /^Exemple NF P 78-470/.test(p.nom)));
-  assert.equal(LIB.find('nfp78470-clair-6').tau_e, 0.81);
-  assert.deepEqual(LIB.search('contrôle C.22').map((p) => p.id), ['nfp78470-c22-controle-solaire-8']);
-  assert.ok(LIB.clean({ nom: 'x', tau_e: 0.9, rho_e: 0.2, rho_e_prime: 0.1, eps_face_ext: 0.89, eps_face_int: 0.89 }).err);
+// ---------- propriétés optiques des composants ----------
+test('verres et feuilleté : τ_e proches des fiches publiées', () => {
+  for (const [e, t] of [[4, 0.86], [6, 0.84], [8, 0.82], [10, 0.80]]) assert.ok(Math.abs(OP.pane('clear', e).t - t) <= 0.02, `clair ${e} mm`);
+  for (const [e, t] of [[4, 0.91], [10, 0.89]]) assert.ok(Math.abs(OP.pane('xclear', e).t - t) <= 0.015, `extra-clair ${e} mm`);
+  const lam = OP.component([{ t: 'g', glass: 'clear', e: 4 }, { t: 'i', mat: 'PVB', e: 0.76 }, { t: 'g', glass: 'clear', e: 4 }]);
+  assert.ok(Math.abs(lam.tau - 0.76) <= 0.01);
+});
+test('couche : valeurs de la fiche restituées sur la feuille porteuse, dans les deux sens', () => {
+  const c = { tau: 0.59, rho: 0.29, rhop: 0.25, eps: 0.03 };
+  const a = OP.component([{ t: 'k', coat: c }, { t: 'g', glass: 'clear', e: 4 }]), b = OP.component([{ t: 'g', glass: 'clear', e: 4 }, { t: 'k', coat: c }]);
+  for (const [x, y] of [[a.tau, 0.59], [a.rho, 0.29], [a.rhop, 0.25], [b.rho, 0.25], [b.rhop, 0.29]]) assert.ok(Math.abs(x - y) < 1e-9);
+  assert.equal(a.eExt, 0.03); assert.equal(b.eInt, 0.03);
+});
+test('lignes → composition, ordres invalides refusés', () => {
+  const cz = { tau: 0.59, rho: 0.29, rhop: 0.25, eps: 0.03 };
+  const ok = OP.toComp([{ t: 'g', glass: 'clear', e: 6 }, { t: 'c', gas: 'ar', e: 16 }, { t: 'k', kind: 'lowe', coat: cz }, { t: 'g', glass: 'clear', e: 4 }, { t: 'i', mat: 'PVB', e: 0.76 }, { t: 'g', glass: 'clear', e: 4 }]);
+  assert.ok(ok.ok); assert.equal(ok.comp.layers[2].t, 'lam'); assert.deepEqual(ok.comp.layers[2].coat, ['ext']); assert.equal(ok.comp.layers[1].gas.f, 0.9);
+  assert.ok(T.compute(ok.comp, { preset: 'conv' }).valid);
+  assert.equal(OP.toComp([{ t: 'g', e: 6 }, { t: 'g', e: 4 }]).ok, false);
+  assert.equal(OP.toComp([{ t: 'g', e: 6 }, { t: 'i', mat: 'PVB', e: 0.76 }, { t: 'c', gas: 'air', e: 16 }, { t: 'g', e: 4 }]).ok, false);
+  assert.equal(OP.toComp([{ t: 'k', kind: 'lowe', coat: cz }, { t: 'c', gas: 'air', e: 16 }, { t: 'g', e: 4 }]).ok, false);
 });
 
 // ---------- moteur thermique ----------

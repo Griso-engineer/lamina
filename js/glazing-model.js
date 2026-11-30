@@ -17,7 +17,8 @@
     PVB: { code: '', label: 'PVB', film: 0.38 },
     PVBA: { code: 'A', label: 'PVB acoustique', film: 0.38 },
     SG: { code: 'SG', label: 'SentryGlas', film: 0.89 },
-    EVA: { code: 'EVA', label: 'EVA', film: 0.38 }
+    EVA: { code: 'EVA', label: 'EVA', film: 0.38 },
+    SGX: { code: 'SGX', label: 'SentryGlas Xtra', film: 0.89 }
   };
   const GASES = { air: { code: 'air', label: 'air' }, ar: { code: 'Ar', label: 'argon' }, kr: { code: 'Kr', label: 'krypton' }, xe: { code: 'Xe', label: 'xénon' } };
   const DEF_FILL = 0.9, DEF_HB = 10;

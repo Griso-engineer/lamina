@@ -83,7 +83,7 @@
         // scellement et intercalaire de bord, en haut et en bas
         body += `<rect x="${s.x}" y="${top}" width="${s.w}" height="8" fill="${SEAL}"/><rect x="${s.x}" y="${top + 8}" width="${s.w}" height="9" fill="${SPACER}"/>`;
         body += `<rect x="${s.x}" y="${bot - 8}" width="${s.w}" height="8" fill="${SEAL}"/><rect x="${s.x}" y="${bot - 17}" width="${s.w}" height="9" fill="${SPACER}"/>`;
-        const g = s.L.gas || { g: 'air', f: 1 }, gl = g.g === 'air' ? 'air' : `${M.GASES[g.g].label} ${Math.round(g.f * 100)} %`;
+        const g = s.L.gas || { g: 'air', f: 1 }, gl = (M.GASES[g.g] || M.GASES.air).label;
         const cx = s.x + s.w / 2, cy = top + sectH / 2;
         if (s.w >= 46) {
           body += `<text x="${cx}" y="${cy - 6}" font-size="11" text-anchor="middle" fill="${INK}">${esc(gl)}</text>`;
