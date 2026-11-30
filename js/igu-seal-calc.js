@@ -33,6 +33,7 @@
         const d = m[1];
         if (d.length % 2 === 0 && d.length >= 4 && /^1\d$/.test(d.slice(0, 2))) plies = d.match(/\d\d/g).map(Number);
         else plies = d.split('').map(Number);
+        if (m[2] && plies.some((x) => !(x > 0)) && Number(s) <= 25) plies = [Number(s)];   // « 10.5 » : monolithique
       }
     }
     if (!plies.length || plies.some((x) => !(x > 0))) return null;

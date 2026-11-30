@@ -22,7 +22,7 @@
 <script src="js/plate-ritz.js?v=825bff98"></script>
 <script src="js/predim-calc.js?v=12449c1a"></script>
 <script src="js/resistance-calc.js?v=3fd2a163"></script>
-<script src="js/igu-seal-calc.js?v=d7b56022"></script>
+<script src="js/igu-seal-calc.js?v=b1f36b97"></script>
 <script src="tests/igu-seal-cases.js"></script>
 <script src="js/glazing-model.js?v=cd22e6fc"></script>
 <script src="js/glazing-library.js?v=0fe32642"></script>
@@ -201,7 +201,7 @@ const pv = LaminaEpaisseur.defaultState(); pv.il = 'pvb';  check('PVB sans G sai
   // ------------------------------------------------------------------
   title('G · Joint de scellement des vitrages isolants — NF P 78-470 annexe C et essais CEKAL (tolérance ± 0,02 N/mm, § 11.3)');
   const SL = LaminaSeal, SK = LaminaSealCases;
-  [['33.1', 3.78], ['44.2', 5.04], ['55.2', 6.30], ['66.2', 7.56], ['444', 5.77]].forEach(([t, e]) => check(`e_eq du feuilleté ${t} (ω = 0)`, SL.parseGlass(t).eq, e, 2e-3));
+  [['33.1', 3.78], ['44.2', 5.04], ['55.2', 6.30], ['66.2', 7.56], ['444', 5.77], ['10.5', 10.5], ['4+4', 5.04]].forEach(([t, e]) => check(`e_eq du feuilleté ${t} (ω = 0)`, SL.parseGlass(t).eq, e, 2e-3));
   check('δ carré ≈ 0,43', SL.coeffs(1, 1, 0).delta, 0.43, 1e-2);
   check('δ pour B/A = 2 ≈ 0,509', SL.coeffs(1, 2, 0).delta, 0.509, 4e-3);
   const checkAbs = (name, got, exp, tol) => { const ok = Math.abs(got - exp) <= tol; n++; if (!ok) fails++; rows.push(`<tr><td>${name}</td><td>${Number(got).toPrecision(5)}</td><td>${exp} ± ${tol}</td><td class="${ok ? 'ok' : 'ko'}">${ok ? 'OK' : 'ÉCART'}</td></tr>`); };

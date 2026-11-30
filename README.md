@@ -62,6 +62,10 @@ Firmitas (onglets de calcul, projets dans le navigateur, fiche NDC en PDF ou Wor
     aller-retour et épaisseurs totales, dans `tests.html` et `tests/thermal.test.mjs`.
 - **Joint de scellement** : effort de traction dans le joint de scellement d'un vitrage isolant double ou triple
   sous l'effet de la température de lame et de l'altitude, comparé aux seuils français.
+  - Composition : une ligne par élément (feuille de verre, intercalaire de feuilleté avec son type, lame), boutons ⊕
+    pour ajouter ou insérer ; contrôle de l'ordre des éléments ; double ou triple vitrage déduit des lames.
+  - Coupe : détail du bord supérieur à l'échelle (intercalaire de bord et joint de scellement sur h_b), pression
+    résiduelle et état du joint (tendu / comprimé) ; h_b (10 mm, NF P 78-470) dans les paramètres avancés.
   - Méthode NF P 78-470 (2015) : pression de lame par la loi des gaz parfaits non linéarisée (double : racine
     du trinôme, éq. 37-43 ; triple : Newton 2 × 2, § 10.2), plaque appuyée sur 4 côtés (coefficients α, γ, δ de
     Timoshenko), réaction au milieu du grand côté R = δ·A·Δp (éq. 69-71) ; feuilletés avec ω = 0.
