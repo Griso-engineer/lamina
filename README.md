@@ -39,8 +39,8 @@ Firmitas (onglets de calcul, projets dans le navigateur, fiche NDC en PDF ou Wor
   rayonnement solaire.
   - Saisie : une ligne par élément (boutons ⊕), de l'extérieur vers l'intérieur : verre (clair ou extra-clair,
     épaisseur), intercalaire (PVB, PVB acoustique, SentryGlas, SentryGlas Xtra, EVA, épaisseur), couche
-    (basse émissivité ou contrôle solaire ; valeurs du verre à couche saisies depuis la fiche fabricant, en
-    attendant une bibliothèque de couches) ou lame (air, argon, krypton ; remplissage conventionnel 90 %,
+    (basse émissivité ou contrôle solaire ; valeurs du verre à couche saisies depuis la fiche fabricant, ou
+    produit de la bibliothèque locale) ou lame (air, argon, krypton ; remplissage conventionnel 90 %,
     indiqué dans les hypothèses). Contrôle de l'ordre des éléments, numéro de face des couches.
   - Propriétés optiques des composants calculées à partir des éléments (js/glazing-optics.js, valeurs intégrées) :
     réflexion 4,4 % par interface air / verre, absorption exponentielle (verres calés sur les fiches Euroglas
@@ -57,6 +57,11 @@ Firmitas (onglets de calcul, projets dans le navigateur, fiche NDC en PDF ou Wor
   - Limites : régime permanent, valeurs intégrées (écarts de plusieurs degrés possibles avec le calcul spectral),
     verre isotherme (option « conduction dans le verre », hors norme) ; doubles et triples vitrages ; pas de
     stores (NF P 78-477-1) ; pas encore de Ug, g, τ_v (EN 673, EN 410), de verres teintés ni d'import IGDB.
+  - Bibliothèque locale de produits : `tools/igsdb-extract.ps1` extrait de l’IGSDB (LBNL) les verres et verres à
+    couche des verriers européens et les verres génériques (≈ 1 400 produits) dans `.refs/igsdb-library.json`,
+    hors dépôt (données © LBNL et fabricants, valeurs intégrées NFRC) ; le fichier s’importe dans Build-Up et reste
+    dans le navigateur. Recherche par fabricant, nom ou épaisseur ; émissivités hémisphériques converties en ε_n ;
+    verre de bibliothèque : absorption déduite de son τ_e (épaisseurs 3 à 19 mm restituées à 0,004 près).
   - Indépendant du Joint de scellement : seuls des modules JS purs sont partagés.
   - Validation : 8 cas de la NF P 78-470 annexe C (moteur thermique, ± 1 °C ; α_e ± 0,0005), modèle optique
     recoupé avec les fiches citées, dans `tests.html` et `tests/thermal.test.mjs`.
