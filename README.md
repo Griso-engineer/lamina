@@ -65,6 +65,23 @@ Firmitas (onglets de calcul, projets dans le navigateur, fiche NDC en PDF ou Wor
     → ε_n, absorption d'un verre déduite de son τ_e) est faite par Lamina au chargement. Valeurs intégrées calculées
     par l'IGSDB selon la méthode NFRC (et non NF EN 410). Produits personnels : import d'un .json (format Lamina ou
     IGSDB), conservés dans le navigateur et affichés à part (« mes produits »), sans modifier la bibliothèque publiée.
+  - Recherche dans la bibliothèque (`js/library-index.js`, module pur testé sous Node) : à chaque produit, Lamina
+    ajoute un type normalisé (verre clair, extra-clair, teinté, couche basse émissivité, couche de contrôle solaire,
+    feuilleté, intercalaire, autre), un fabricant regroupé (AGC, Guardian, Saint-Gobain…), une famille commerciale
+    (nom de couche sans épaisseur ni substrat, nom commercial chez AGC) et un texte de recherche avec synonymes ; les
+    valeurs mesurées ne sont jamais modifiées. Corrections manuelles : `data/library-overrides.json`.
+    Recherche tolérante (préfixes, ordre libre, une faute de frappe ; famille exacte > début de nom > contenu > approché).
+  - Saisie : la cellule « Type / produit » de chaque ligne est un champ avec suggestions (`js/product-field.js`,
+    combobox ARIA, ↑ ↓ Entrée Échap), filtré selon la nature de la ligne (verre : substrats, verres revêtus et
+    feuilletés génériques à déplier ; couche : couches ; intercalaire ; lame : gaz), avec favoris ★ et produits
+    récents (navigateur). Un verre revêtu choisi sur une ligne « Verre » pose le substrat et la couche côté lame.
+  - Panneau « Parcourir… » (`js/browse-panel.js`) : recherche, filtres avec comptes (type, fabricant, épaisseur, face
+    revêtue, origine dont « mes produits »), curseurs τ_v, τ_e, ε avec histogramme, pastilles de filtres actifs,
+    résultats triables regroupés par famille (plages de valeurs, variantes dépliables), fiche détail (valeurs, source,
+    licence, courbe spectrale si publiée) et comparaison de 2 à 4 produits. Ouverture ≈ 50 ms, filtrage < 10 ms.
+  - Spectres : non publiés par défaut (≈ 75 ko par produit, ≈ 106 Mo pour la bibliothèque, non réductibles sous
+    CC BY-ND) ; `tools/igsdb-extract.ps1 -Spectra [-SpectraIds 4610,2994]` les extrait dans `data/spectra/` avec un
+    index, et le panneau les affiche alors (T, R avant, R arrière de 300 à 2 500 nm). Captures : `docs/captures/`.
   - Indépendant du Joint de scellement : seuls des modules JS purs sont partagés.
   - Validation : 8 cas de la NF P 78-470 annexe C (moteur thermique, ± 1 °C ; α_e ± 0,0005), modèle optique
     recoupé avec les fiches citées, dans `tests.html` et `tests/thermal.test.mjs`.

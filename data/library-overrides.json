@@ -1,0 +1,8 @@
+{
+  "note": "Corrections manuelles de l'index de la bibliothèque (js/library-index.js). Clés : identifiant Lamina du produit (igsdb-<id IGSDB>). Ces corrections portent sur les métadonnées ajoutées par Lamina (type, famille, fabricant), jamais sur les valeurs mesurées.",
+  "type": {
+    "igsdb-4839": "couche-controle-solaire"
+  },
+  "family": {},
+  "maker": {}
+}

@@ -29,6 +29,8 @@
 <script src="js/glazing-svg.js?v=7bf015e2"></script>
 <script src="js/glazing-optics.js?v=e7b96149"></script>
 <script src="tests/thermal-cases.js"></script>
+<script src="js/library-index.js?v=eebe1f88"></script>
+<script src="tests/library-cases.js"></script>
 <script>
 (function () {
   const C = LaminaRoark, GL = LaminaGlass, AU = LaminaAudit;
@@ -249,6 +251,22 @@ const pv = LaminaEpaisseur.defaultState(); pv.il = 'pvb';  check('PVB sans G sai
   });
   const sv = SVG.svg(TK.comp(CM, TK.CASES[4]), { mode: 'comp' });
   checkTxt('coupe SVG du triple C.3.1 : 5 couches cliquables', (sv.match(/data-idx="/g) || []).length === 5, (sv.match(/data-idx="/g) || []).length + ' zones');
+  // ------------------------------------------------------------------
+  title('I · Bibliothèque — index, recherche, filtres (js/library-index.js, produits réels de data/igsdb-library.json)');
+  try {
+    const LX = LaminaLibIndex, LK = LaminaLibCases, gx = (u) => { const r = new XMLHttpRequest(); r.open('GET', u, false); r.send(); return JSON.parse(r.responseText); };
+    const LJ = gx('data/igsdb-library.json'), LO = gx('data/library-overrides.json'), before = JSON.stringify(LJ.products);
+    const t0 = performance.now(), LI = LX.build(LJ.products, { overrides: LO }), tb = performance.now() - t0;
+    LK.NORM.forEach(([id, name, type, maker, family]) => { const x = LI.find((e) => e.src === 'igdb' && e.rec.id === id); checkTxt(`classement « ${name} » → ${LX.TYPES[type]}, ${maker}, famille « ${family} »`, !!x && x.type === type && x.maker === maker && x.family === family, x ? `${x.type} · ${x.maker} · ${x.family}` : 'absent'); });
+    LK.SEARCH.forEach(([q, re]) => { const t1 = performance.now(), r = LX.search(LI, q), dt = performance.now() - t1; checkTxt(`recherche « ${q} » : bon produit en tête (${dt.toFixed(0)} ms)`, r.length > 0 && re.test(r[0].name), r[0] ? r[0].name : 'aucun résultat'); });
+    LK.FILTERS.forEach(([f, n]) => {
+      const F = {}; ['type', 'maker'].forEach((k) => { if (f[k]) F[k] = new Set(f[k]); }); if (f.tauV) F.tauV = f.tauV;
+      const got = LX.filter(LI, F).length, direct = LI.filter((x) => (!f.type || f.type.includes(x.type)) && (!f.maker || f.maker.includes(x.maker)) && (!f.tauV || (x.tauV != null && x.tauV >= f.tauV[0] && x.tauV <= f.tauV[1]))).length;
+      checkTxt(`filtre ${JSON.stringify(f)} : ${got} produits`, got === direct && (n == null || got === n), `${got} (comptage direct ${direct}${n != null ? ', attendu ' + n : ''})`);
+    });
+    const same = JSON.stringify(LJ.products) === before && LI.filter((e) => e.src === 'igdb').every((x) => { const s = x.rec.integrated_spectral_averages_summary; return x.tauV === s.tf_vis && x.tauE === s.tf_sol && x.rhoE === s.rf_sol && x.rhoEprime === s.rb_sol && x.epsFront === x.rec.emissivity_front && x.epsBack === x.rec.emissivity_back; });
+    checkTxt(`intégrité : valeurs mesurées identiques avant et après indexation (index de ${LI.length} entrées en ${tb.toFixed(0)} ms)`, same, same ? 'identiques' : 'ÉCART');
+  } catch (e) { checkTxt('bibliothèque : index et recherche', false, e.message); }
   document.getElementById('sum').innerHTML = `<p class="${fails ? 'ko' : 'ok'}">${n - fails} / ${n} tests réussis</p>`;
   document.getElementById('out').innerHTML = `<table><thead><tr><th>Test</th><th>Calculé</th><th>Attendu</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table>`;
   window.LAMINA_TESTS = { n, fails };
