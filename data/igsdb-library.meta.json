@@ -1,0 +1,12 @@
+{
+    "schema":  "lamina-igsdb/1",
+    "source":  "LBNL International Glazing Database (IGDB), via IGSDB",
+    "igdb_version":  "114.0",
+    "license":  "CC BY-ND 4.0",
+    "license_url":  "https://windows.lbl.gov/igdb-license",
+    "attribution":  "Donnees : LBNL IGDB v114.0, CC BY-ND 4.0 - valeurs mesurees non modifiees",
+    "note":  "Sous-ensemble des enregistrements de la liste IGSDB, champs recopies sans modification ; valeurs integrees calculees par l\u0027IGSDB (methode indiquee par calculation_standard_name).",
+    "url":  "https://igsdb-v2.herokuapp.com/api/v2/products/?type=glazing",
+    "extracted":  "2026-12-01",
+    "count":  1416
+}

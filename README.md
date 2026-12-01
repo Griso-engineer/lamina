@@ -57,11 +57,14 @@ Firmitas (onglets de calcul, projets dans le navigateur, fiche NDC en PDF ou Wor
   - Limites : régime permanent, valeurs intégrées (écarts de plusieurs degrés possibles avec le calcul spectral),
     verre isotherme (option « conduction dans le verre », hors norme) ; doubles et triples vitrages ; pas de
     stores (NF P 78-477-1) ; pas encore de Ug, g, τ_v (EN 673, EN 410), de verres teintés ni d'import IGDB.
-  - Bibliothèque locale de produits : `tools/igsdb-extract.ps1` extrait de l’IGSDB (LBNL) les verres et verres à
-    couche des verriers européens et les verres génériques (≈ 1 400 produits) dans `.refs/igsdb-library.json`,
-    hors dépôt (données © LBNL et fabricants, valeurs intégrées NFRC) ; le fichier s’importe dans Build-Up et reste
-    dans le navigateur. Recherche par fabricant, nom ou épaisseur ; émissivités hémisphériques converties en ε_n ;
-    verre de bibliothèque : absorption déduite de son τ_e (épaisseurs 3 à 19 mm restituées à 0,004 près).
+  - Bibliothèque de produits : `data/igsdb-library.json` (verres et verres à couche des verriers européens et
+    verres génériques du LBNL, ≈ 1 400 produits, extraits de l'IGSDB), chargée à la demande à la première ouverture
+    du sélecteur de produits ; `data/igsdb-library.meta.json` donne le nombre de produits et la version de la base.
+    Données : LBNL IGDB, licence [CC BY-ND 4.0](https://windows.lbl.gov/igdb-license) — sous-ensemble des
+    enregistrements, valeurs non modifiées ; l'interprétation (face de la couche, verre extra-clair, ε hémisphérique
+    → ε_n, absorption d'un verre déduite de son τ_e) est faite par Lamina au chargement. Valeurs intégrées calculées
+    par l'IGSDB selon la méthode NFRC (et non NF EN 410). Produits personnels : import d'un .json (format Lamina ou
+    IGSDB), conservés dans le navigateur et affichés à part (« mes produits »), sans modifier la bibliothèque publiée.
   - Indépendant du Joint de scellement : seuls des modules JS purs sont partagés.
   - Validation : 8 cas de la NF P 78-470 annexe C (moteur thermique, ± 1 °C ; α_e ± 0,0005), modèle optique
     recoupé avec les fiches citées, dans `tests.html` et `tests/thermal.test.mjs`.
@@ -112,3 +115,14 @@ Avant chaque publication : `sh stamp.sh` (suffixe ?v=empreinte sur les scripts e
 
 Double vitrage (partage des charges, lame de gaz), stabilité des verres porteurs, choc, attaches et calages,
 contraintes thermiques, effet membrane dans les vérifications.
+
+## Mettre à jour la bibliothèque de produits (IGSDB)
+
+1. Facultatif : définir le jeton IGSDB dans une variable d'environnement de la session PowerShell (il n'est
+   écrit dans aucun fichier ; la liste publique v2 n'en demande pas aujourd'hui) :
+   `$env:IGSDB_TOKEN = '…'` — et, pour interroger une autre adresse, `$env:IGSDB_URL = '…'`.
+2. Lancer l'extraction depuis la racine du dépôt :
+   `powershell -ExecutionPolicy Bypass -File tools/igsdb-extract.ps1` (option `-All` pour tous les fabricants).
+   Le script écrit `data/igsdb-library.json` et `data/igsdb-library.meta.json` et signale un fichier de plus de 2 Mo.
+3. Vérifier qu'aucun jeton n'apparaît dans les fichiers produits (`git diff`, recherche de `Token`), puis
+   `sh stamp.sh`, commiter les deux fichiers JSON et publier.

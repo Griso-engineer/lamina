@@ -114,3 +114,16 @@ test('coupe SVG : une zone cliquable par couche, mode températures', () => {
   assert.ok(/#2/.test(s) && /#5/.test(s));
   assert.ok(/T ext\./.test(st) && /lame/.test(st) && /NF P 78-470 § 6\.2\.2/.test(st));
 });
+
+// ---------- bibliothèque publiée (data/) ----------
+test('bibliothèque IGDB publiée : métadonnées, licence et champs attendus', () => {
+  const j = JSON.parse(readFileSync(new URL('../data/igsdb-library.json', import.meta.url), 'utf8'));
+  const m = JSON.parse(readFileSync(new URL('../data/igsdb-library.meta.json', import.meta.url), 'utf8'));
+  assert.equal(j.license, 'CC BY-ND 4.0'); assert.equal(m.count, j.products.length); assert.ok(m.igdb_version);
+  for (const p of j.products) {
+    const s = p.integrated_spectral_averages_summary;
+    assert.ok(p.id && p.name && p.manufacturer_name && +p.thickness > 0, String(p.id));
+    for (const k of ['tf_sol', 'rf_sol', 'rb_sol']) assert.ok(s[k] >= 0 && s[k] <= 1, `${p.id}.${k}`);
+  }
+  assert.ok(!/Token\s+[0-9a-f]{20,}/i.test(JSON.stringify(j)), 'aucun jeton dans le fichier');
+});
