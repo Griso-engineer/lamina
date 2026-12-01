@@ -14,8 +14,10 @@
 #
 #  Usage :  powershell -ExecutionPolicy Bypass -File tools/igsdb-extract.ps1 [-All] [-OutDir dossier]
 #           -All : tous les fabricants (sinon verriers europeens et produits generiques du LBNL)
+#           -Spectra [-SpectraIds 1234,5678] : donnees spectrales (data/spectra/<id>.json, ~75 ko par produit,
+#           champs recopies sans modification) des produits extraits, ou des seuls identifiants IGSDB indiques.
 # ==========================================================================
-param([switch]$All, [string]$OutDir = "")
+param([switch]$All, [string]$OutDir = "", [switch]$Spectra, [string]$SpectraIds = "")
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $OutDir) { $OutDir = Join-Path $root 'data' }
@@ -75,3 +77,26 @@ $utf8 = New-Object Text.UTF8Encoding($false)
 $size = (Get-Item (Join-Path $OutDir 'igsdb-library.json')).Length
 Write-Host ("{0} produits, IGDB v{1}, {2:N0} octets -> {3}" -f $items.Count, $ver, $size, $OutDir)
 if ($size -gt 2MB) { Write-Warning 'Fichier > 2 Mo : prevoir un index leger et un fichier par fabricant.' }
+
+# ---------- donnees spectrales (facultatif) ----------
+if ($Spectra) {
+  $want = @{}
+  if ($SpectraIds) { $SpectraIds.Split(',') | ForEach-Object { $want[[int]$_.Trim()] = 1 } }
+  $sdir = Join-Path $OutDir 'spectra'
+  if (-not (Test-Path $sdir)) { New-Item -ItemType Directory -Force $sdir | Out-Null }
+  $base = ($url -replace '\?.*$', '').TrimEnd('/')
+  $n = 0
+  foreach ($p in $list) {
+    if (-not ($items | Where-Object { $_.id -eq $p.id })) { continue }
+    if ($want.Count -and -not $want.ContainsKey([int]$p.id)) { continue }
+    $raw = $wc.DownloadString("$base/$($p.token)/")
+    $d = $raw | ConvertFrom-Json
+    $wd = $d.physical_properties.optical_properties.optical_data.angle_blocks[0].wavelength_data
+    $doc = [ordered]@{ id = $p.id; igdb_id = $p.igdb_id; name = $p.name; igdb_version = $ver; license = 'CC BY-ND 4.0'; license_url = 'https://windows.lbl.gov/igdb-license'; wavelength_data = $wd }
+    [IO.File]::WriteAllText((Join-Path $sdir ("{0}.json" -f $p.id)), ($doc | ConvertTo-Json -Depth 6 -Compress), $utf8)
+    $n++
+  }
+  $ids = Get-ChildItem $sdir -Filter '*.json' | Where-Object { $_.BaseName -match '^\d+$' } | ForEach-Object { [int]$_.BaseName } | Sort-Object
+  [IO.File]::WriteAllText((Join-Path $sdir 'index.json'), ([ordered]@{ ids = @($ids); license = 'CC BY-ND 4.0'; igdb_version = $ver } | ConvertTo-Json -Compress), $utf8)
+  Write-Host ("{0} fichiers spectraux -> {1}" -f $n, $sdir)
+}
