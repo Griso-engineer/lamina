@@ -1,80 +1,77 @@
 # ==========================================================================
-#  Lamina - extraction LOCALE d'une bibliotheque de verres et de couches depuis l'IGSDB (LBNL).
-#  Les donnees (fabricants, (c) LBNL) ne doivent PAS etre ajoutees au depot public :
-#  le fichier produit va par defaut dans .refs/ (ignore par git) et s'importe dans l'onglet Build-Up.
+#  Lamina - extraction de la bibliotheque de verres et de verres a couche depuis l'IGSDB (LBNL).
 #
-#  Source : https://igsdb-v2.herokuapp.com/api/v2/products/?type=glazing (liste publique ;
-#  site signale "a des fins de test" ; valeurs integrees calculees selon NFRC, et non NF EN 410).
+#  Donnees : LBNL International Glazing Database (IGDB), licence CC BY-ND 4.0
+#  (https://windows.lbl.gov/igdb-license) : partage autorise, en tout ou partie, avec attribution,
+#  SANS modification. Le fichier produit est donc un sous-ensemble des enregistrements de l'API, champs
+#  recopies tels quels (aucun arrondi, aucune conversion) ; l'interpretation est faite par Lamina au chargement.
 #
-#  Usage :  powershell -ExecutionPolicy Bypass -File tools/igsdb-extract.ps1 [-All] [-Out chemin.json]
+#  Sorties : data/igsdb-library.json (produits) et data/igsdb-library.meta.json (version, nombre, licence).
+#
+#  Jeton : facultatif. S'il est defini dans la variable d'environnement IGSDB_TOKEN, il est envoye dans
+#  l'en-tete HTTP "Authorization: Token ..." et n'est JAMAIS ecrit dans un fichier.
+#  Adresse : variable IGSDB_URL, sinon la liste publique v2 ci-dessous.
+#
+#  Usage :  powershell -ExecutionPolicy Bypass -File tools/igsdb-extract.ps1 [-All] [-OutDir dossier]
 #           -All : tous les fabricants (sinon verriers europeens et produits generiques du LBNL)
 # ==========================================================================
-param([switch]$All, [string]$Out = "")
+param([switch]$All, [string]$OutDir = "")
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-if (-not $Out) { $Out = Join-Path $root '.refs\igsdb-library.json' }
-$url = 'https://igsdb-v2.herokuapp.com/api/v2/products/?type=glazing'
+if (-not $OutDir) { $OutDir = Join-Path $root 'data' }
+$url = $(if ($env:IGSDB_URL) { $env:IGSDB_URL } else { 'https://igsdb-v2.herokuapp.com/api/v2/products/?type=glazing' })
 $makers = '^(AGC Glass Europe|arcon|Generic|Glas Tr.sch AG|Guardian Europe|Pilkington|Saint-Gobain Glass|Sisecam Flat Glass)$'   # verriers europeens + generiques LBNL
+$fields = @('id', 'igdb_id', 'nfrc_id', 'igdb_database_version', 'name', 'manufacturer_name', 'subtype', 'appearance',
+            'coating_name', 'coated_side', 'emissivity_front', 'emissivity_back')
+$sumFields = @('calculation_standard_name', 'tf_sol', 'tb_sol', 'rf_sol', 'rb_sol', 'tf_vis', 'rf_vis', 'rb_vis')
 
-Write-Host "Telechargement de la liste IGSDB..."
+Write-Host "Telechargement de la liste IGSDB ($url)..."
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-$raw = (New-Object Net.WebClient)
-$raw.Encoding = [Text.Encoding]::UTF8
-$raw.Headers.Add('User-Agent', 'lamina-igsdb-extract')
-$list = $raw.DownloadString($url) | ConvertFrom-Json
+$wc = New-Object Net.WebClient
+$wc.Encoding = [Text.Encoding]::UTF8
+$wc.Headers.Add('User-Agent', 'lamina-igsdb-extract')
+if ($env:IGSDB_TOKEN) { $wc.Headers.Add('Authorization', 'Token ' + $env:IGSDB_TOKEN); Write-Host "Jeton IGSDB_TOKEN utilise (non enregistre)." }
+$list = $wc.DownloadString($url) | ConvertFrom-Json
 Write-Host ("{0} vitrages dans la liste" -f $list.Count)
 
-$xclear = 'diamant|optiwhite|clearvision|starphire|ultra ?clear|low ?iron|eurowhite|ultrawhite|optiblanc|crystal ?clear'   # extra-clairs (chez Guardian, "ExtraClear" = float clair standard)
 $items = New-Object System.Collections.ArrayList
+$versions = @{}
 foreach ($p in $list) {
   if ($p.hidden) { continue }
   if ($p.subtype -ne 'COATED' -and $p.subtype -ne 'MONOLITHIC') { continue }
   if (-not $All -and $p.manufacturer_name -notmatch $makers) { continue }
   $s = $p.integrated_spectral_averages_summary
-  $e = [double]$p.physical_properties.thickness
-  if (-not $s -or $null -eq $s.tf_sol -or $null -eq $s.rf_sol -or $null -eq $s.rb_sol -or -not ($e -gt 0)) { continue }
-  $ef = $p.emissivity_front; $eb = $p.emissivity_back
-  if ($null -eq $ef -or $null -eq $eb) { continue }
-  $coated = $p.subtype -eq 'COATED' -and $p.coated_side -in @('FRONT', 'BACK')
-  $o = [ordered]@{
-    id = 'igsdb-' + $p.id
-    kind = $(if ($coated) { 'coated' } else { 'glass' })
-    maker = $p.manufacturer_name
-    name = $p.name
-    coating = $p.coating_name
-    e = [math]::Round($e, 3)
-    sub = $(if (($p.name + ' ' + $p.appearance) -match $xclear) { 'xclear' } else { 'clear' })
-    tauv = [math]::Round([double]$s.tf_vis, 4)
-    igdb = $p.igdb_id
-    nfrc = $p.nfrc_id
-  }
-  if ($coated) {
-    $front = $p.coated_side -eq 'FRONT'
-    # valeurs du verre a couche, couche cote "ext." : rho = cote couche, rhop = cote verre
-    $o.tau = [math]::Round([double]$s.tf_sol, 4)
-    $o.rho = [math]::Round([double]$(if ($front) { $s.rf_sol } else { $s.rb_sol }), 4)
-    $o.rhop = [math]::Round([double]$(if ($front) { $s.rb_sol } else { $s.rf_sol }), 4)
-    $o.eps = [math]::Round([double]$(if ($front) { $ef } else { $eb }), 4)
-    $o.epsGlass = [math]::Round([double]$(if ($front) { $eb } else { $ef }), 4)
-  } else {
-    $o.tau = [math]::Round([double]$s.tf_sol, 4)
-    $o.rho = [math]::Round([double]$s.rf_sol, 4)
-    $o.rhop = [math]::Round([double]$s.rb_sol, 4)
-    $o.eps = [math]::Round([double]$ef, 4)
-    $o.epsGlass = [math]::Round([double]$eb, 4)
-  }
+  if (-not $s -or $null -eq $s.tf_sol -or $null -eq $s.rf_sol -or $null -eq $s.rb_sol) { continue }
+  if ($null -eq $p.emissivity_front -or $null -eq $p.emissivity_back) { continue }
+  if (-not ([double]$p.physical_properties.thickness -gt 0)) { continue }
+  $o = [ordered]@{}
+  foreach ($f in $fields) { $o[$f] = $p.$f }
+  $o['thickness'] = $p.physical_properties.thickness
+  $o['integrated_spectral_averages_summary'] = [ordered]@{}
+  foreach ($f in $sumFields) { $o['integrated_spectral_averages_summary'][$f] = $s.$f }
   [void]$items.Add($o)
+  if ($p.igdb_database_version) { $versions[$p.igdb_database_version] = 1 }
 }
-$doc = [ordered]@{
-  schema = 'lamina-glazing-library/2'
-  source = 'IGSDB v2 (LBNL), donnees soumises par les fabricants ; valeurs integrees NFRC ; usage local uniquement'
+$ver = ($versions.Keys | Sort-Object { [double]$_ } -Descending | Select-Object -First 1)
+$meta = [ordered]@{
+  schema = 'lamina-igsdb/1'
+  source = 'LBNL International Glazing Database (IGDB), via IGSDB'
+  igdb_version = $ver
+  license = 'CC BY-ND 4.0'
+  license_url = 'https://windows.lbl.gov/igdb-license'
+  attribution = "Donnees : LBNL IGDB v$ver, CC BY-ND 4.0 - valeurs mesurees non modifiees"
+  note = 'Sous-ensemble des enregistrements de la liste IGSDB, champs recopies sans modification ; valeurs integrees calculees par l''IGSDB (methode indiquee par calculation_standard_name).'
   url = $url
   extracted = (Get-Date).ToString('yyyy-MM-dd')
-  products = $items
+  count = $items.Count
 }
-$dir = Split-Path -Parent $Out
-if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Force $dir | Out-Null }
-$json = $doc | ConvertTo-Json -Depth 4 -Compress
-[IO.File]::WriteAllText($Out, $json, (New-Object Text.UTF8Encoding($false)))
-$nc = ($items | Where-Object { $_.kind -eq 'coated' }).Count
-Write-Host ("{0} produits ecrits ({1} verres a couche, {2} verres) -> {3}" -f $items.Count, $nc, ($items.Count - $nc), $Out)
+$doc = [ordered]@{}
+foreach ($k in $meta.Keys) { $doc[$k] = $meta[$k] }
+$doc['products'] = $items
+if (-not (Test-Path $OutDir)) { New-Item -ItemType Directory -Force $OutDir | Out-Null }
+$utf8 = New-Object Text.UTF8Encoding($false)
+[IO.File]::WriteAllText((Join-Path $OutDir 'igsdb-library.json'), ($doc | ConvertTo-Json -Depth 5 -Compress), $utf8)
+[IO.File]::WriteAllText((Join-Path $OutDir 'igsdb-library.meta.json'), ($meta | ConvertTo-Json -Depth 3), $utf8)
+$size = (Get-Item (Join-Path $OutDir 'igsdb-library.json')).Length
+Write-Host ("{0} produits, IGDB v{1}, {2:N0} octets -> {3}" -f $items.Count, $ver, $size, $OutDir)
+if ($size -gt 2MB) { Write-Warning 'Fichier > 2 Mo : prevoir un index leger et un fichier par fabricant.' }

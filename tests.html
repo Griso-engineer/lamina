@@ -224,6 +224,14 @@ const pv = LaminaEpaisseur.defaultState(); pv.il = 'pvb';  check('PVB sans G sai
   checkAbs('feuilleté 4 + PVB 0,76 + 4 : τ_e (fiche Guardian 0,76) ± 0,01', OP.component([{ t: 'g', glass: 'clear', e: 4 }, { t: 'i', mat: 'PVB', e: 0.76 }, { t: 'g', glass: 'clear', e: 4 }]).tau, 0.76, 0.01);
   const cz = { tau: 0.59, rho: 0.29, rhop: 0.25, eps: 0.03 }, rzc = OP.component([{ t: 'g', glass: 'clear', e: 4 }, { t: 'k', coat: cz }]);
   checkTxt('couche sur sa feuille porteuse : valeurs de la fiche restituées (ρ ↔ ρ′ selon la face)', Math.abs(rzc.tau - 0.59) < 1e-9 && Math.abs(rzc.rho - 0.25) < 1e-9 && Math.abs(rzc.rhop - 0.29) < 1e-9 && rzc.eInt === 0.03, `${rzc.tau.toFixed(4)} / ${rzc.rho.toFixed(4)} / ${rzc.rhop.toFixed(4)}`);
+  try {
+    const xl = new XMLHttpRequest(); xl.open('GET', 'data/igsdb-library.json', false); xl.send();
+    const xm = new XMLHttpRequest(); xm.open('GET', 'data/igsdb-library.meta.json', false); xm.send();
+    const jl = JSON.parse(xl.responseText), jm = JSON.parse(xm.responseText);
+    const okRec = jl.products.every((p) => p.id && p.name && +p.thickness > 0 && ['tf_sol', 'rf_sol', 'rb_sol'].every((k) => p.integrated_spectral_averages_summary[k] >= 0 && p.integrated_spectral_averages_summary[k] <= 1));
+    checkTxt(`bibliothèque publiée : ${jl.products.length} produits LBNL IGDB v${jm.igdb_version}, ${jl.license}, champs complets`, okRec && jm.count === jl.products.length && jl.license === 'CC BY-ND 4.0', `${jm.count} / ${jl.products.length}`);
+    checkTxt('bibliothèque publiée : aucun jeton dans le fichier', !/Token\s+[0-9a-f]{20,}/i.test(xl.responseText), 'recherche « Token … »');
+  } catch (e) { checkTxt('bibliothèque publiée data/igsdb-library.json', false, e.message); }
   checkAbs('ε hémisphérique 0,84 → ε_n (inversion de l’éq. 9)', OP.epsNormal(0.84), 0.892, 0.002);
   checkAbs('aller-retour ε_n 0,03 → ε_c → ε_n', OP.epsNormal(TT.epsC(0.03)), 0.03, 1e-9);
   const kp = OP.kFromPane(0.871, 4);

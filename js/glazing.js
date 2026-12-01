@@ -76,7 +76,7 @@
       return { type: 'Build-Up', sec: compLabel(s.rows), gov: R.valid ? `T max verre ${fmt(mx, 1)} °C (${R.cond.ref})` : 'calcul thermique incomplet', max: null };
     } catch (e) { return null; }
   }
-  function init(database) { db = database; st = db.draft_buildup ? upgrade(db.draft_buildup) : defaultState(); dirty = !!db.draftDirty_buildup; libLoad(); }
+  function init(database) { db = database; st = db.draft_buildup ? upgrade(db.draft_buildup) : defaultState(); dirty = !!db.draftDirty_buildup; mineLoad(); }
   function flush(dbx) { dbx.draft_buildup = st; dbx.draftDirty_buildup = dirty; }
   let saveT = null;
   function persist() { clearTimeout(saveT); saveT = setTimeout(() => { flush(db); A().saveDb(); }, 250); }
@@ -103,29 +103,79 @@
       <p class="note">Les conditions dites « de confort » (RT 2012 Th-S) servent au confort d’été et aux charges de refroidissement : elles ne conviennent pas aux vérifications de durabilité des composants (NF P 78-470 § 6.2.1, note 2).</p>`;
   }
 
-  // ---------- bibliothèque locale (fichier produit par tools/igsdb-extract.ps1, hors dépôt) ----------
-  const LIBKEY = 'lamina.lib.v2';
-  let LIB = null;
+  // ---------- bibliothèque : LBNL IGDB publiée dans data/ (chargée à la demande) + « mes produits » (navigateur) ----------
+  const MINEKEY = 'lamina.lib.mine', OLDKEY = 'lamina.lib.v2', PUB_URL = 'data/igsdb-library.json', META_URL = 'data/igsdb-library.meta.json';
+  const pub = { state: 'idle', products: [], meta: null, err: '', metaAsked: false };   // state : idle | loading | ok | error
+  let MINE = [];
   const pick = { row: null, q: '' };
-  function libLoad() { try { const j = JSON.parse(localStorage.getItem(LIBKEY)); LIB = j && Array.isArray(j.products) && j.products.length ? j : null; } catch (e) { LIB = null; } }
-  function libSave(j) { try { localStorage.setItem(LIBKEY, JSON.stringify(j)); LIB = j; return true; } catch (e) { return false; } }
+  const XCLEAR = /diamant|optiwhite|clearvision|starphire|ultra ?clear|low ?iron|eurowhite|ultrawhite|optiblanc|crystal ?clear/i;
+  /* Enregistrement IGSDB (champs publiés sans modification) → produit Lamina : l'interprétation est faite ici,
+     au chargement (face de la couche, verre extra-clair ; ε hémisphérique converti en ε_n au moment du choix). */
+  function fromIgsdb(p, mine) {
+    const s = p.integrated_spectral_averages_summary || {}, coated = p.subtype === 'COATED' && (p.coated_side === 'FRONT' || p.coated_side === 'BACK'), back = coated && p.coated_side === 'BACK';
+    return { id: (mine ? 'mine-' : 'igsdb-') + p.id, kind: coated ? 'coated' : 'glass', maker: p.manufacturer_name, name: p.name, coating: p.coating_name, e: +p.thickness,
+      sub: XCLEAR.test(p.name + ' ' + (p.appearance || '')) ? 'xclear' : 'clear', tau: +s.tf_sol, rho: +(back ? s.rb_sol : s.rf_sol), rhop: +(back ? s.rf_sol : s.rb_sol),
+      eps: +(back ? p.emissivity_back : p.emissivity_front), tauv: +s.tf_vis, std: s.calculation_standard_name || '', mine: !!mine };
+  }
+  const okProd = (p) => !!p && !!p.id && (p.kind === 'coated' || p.kind === 'glass') && [p.tau, p.rho, p.rhop, p.eps, p.e].every((v) => Number.isFinite(+v));
+  function mineLoad() {
+    try {
+      const old = JSON.parse(localStorage.getItem(OLDKEY) || 'null');   // bibliothèque importée avec la version précédente
+      if (old && Array.isArray(old.products)) {
+        if (!/^IGSDB/i.test(old.source || '')) localStorage.setItem(MINEKEY, JSON.stringify(old.products.filter(okProd).map((p) => Object.assign({}, p, { mine: true }))));
+        localStorage.removeItem(OLDKEY);   // l'IGSDB est désormais publiée avec l'appli
+      }
+      const m = JSON.parse(localStorage.getItem(MINEKEY) || '[]');
+      MINE = Array.isArray(m) ? m.filter(okProd) : [];
+    } catch (e) { MINE = []; }
+  }
+  function mineSave() { try { localStorage.setItem(MINEKEY, JSON.stringify(MINE)); return true; } catch (e) { return false; } }
+  const refreshLib = () => { const el = $('#buLib'); if (el) el.outerHTML = libLine(); const l = $('#buPick'); if (l && pick.row != null) l.innerHTML = pickList(pick.row); };
+  function metaLoad() {
+    if (pub.meta || pub.metaAsked) return;
+    pub.metaAsked = true;
+    fetch(META_URL, { cache: 'no-cache' }).then((r) => (r.ok ? r.json() : null)).then((m) => { if (m) { pub.meta = m; refreshLib(); } }).catch(() => {});
+  }
+  function pubLoad() {
+    if (pub.state === 'loading' || pub.state === 'ok') return;
+    pub.state = 'loading'; pub.err = '';
+    fetch(PUB_URL + (pub.meta && pub.meta.extracted ? '?v=' + encodeURIComponent(pub.meta.extracted) : ''), { cache: 'no-cache' })
+      .then((r) => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then((j) => {
+        pub.products = (j.products || []).map((p) => fromIgsdb(p)).filter(okProd);
+        if (!pub.meta) { pub.meta = {}; ['igdb_version', 'extracted', 'count', 'license'].forEach((k) => { pub.meta[k] = j[k]; }); }
+        pub.state = pub.products.length ? 'ok' : 'error'; if (!pub.products.length) pub.err = 'fichier vide';
+      })
+      .catch((e) => { pub.state = 'error'; pub.err = (e && e.message) || 'erreur réseau'; })
+      .then(refreshLib);
+  }
+  const igdbVer = () => (pub.meta && pub.meta.igdb_version ? ' v' + String(pub.meta.igdb_version).replace(/\.0+$/, '') : '');
+  const attribution = () => `Données : LBNL IGDB${igdbVer()}, <a href="https://windows.lbl.gov/igdb-license" target="_blank" rel="noopener">CC BY-ND 4.0</a> — valeurs mesurées non modifiées`;
   const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  function prodTable(list) {
+    const f2 = (v) => fmtG(v, 3);
+    return `<div class="tbl-wrap" style="max-height:260px;overflow:auto"><table class="tbl compact"><thead><tr><th>Produit</th><th class="num">e</th><th class="num">τ<sub>e</sub> / ρ<sub>e</sub> / ρ′<sub>e</sub></th><th class="num">ε</th><th class="num">τ<sub>v</sub></th><th></th></tr></thead><tbody>${list.map((p) => `<tr><td><b>${esc(p.name)}</b><br><small class="muted">${esc(p.maker)}${p.sub === 'xclear' ? ' · extra-clair' : ''}${p.mine ? ' · mes produits' : ''}</small></td><td class="num">${f2(p.e)}</td><td class="num">${f2(p.tau)} / ${f2(p.rho)} / ${f2(p.rhop)}</td><td class="num">${f2(p.eps)}</td><td class="num">${f2(p.tauv)}</td><td><button type="button" class="btn sm" data-bpick="${esc(p.id)}">Choisir</button></td></tr>`).join('')}</tbody></table></div>`;
+  }
   function pickList(i) {
-    const x = st.rows[i]; if (!x || !LIB) return '';
+    const x = st.rows[i]; if (!x) return '';
     const kind = x.t === 'k' ? 'coated' : 'glass', words = norm(pick.q).split(/\s+/).filter(Boolean);
-    const all = LIB.products.filter((p) => p.kind === kind && words.every((w) => norm(p.maker + ' ' + p.name + ' ' + (p.coating || '')).includes(w)));
-    const list = all.slice(0, 40), f2 = (v) => fmtG(v, 3);
-    return `<p class="cap" style="margin:4px 0">${all.length} produit${all.length > 1 ? 's' : ''}${all.length > 40 ? ' — 40 premiers affichés, préciser la recherche' : ''}</p>
-      <div class="tbl-wrap" style="max-height:260px;overflow:auto"><table class="tbl compact"><thead><tr><th>Produit</th><th class="num">e</th><th class="num">τ<sub>e</sub> / ρ<sub>e</sub> / ρ′<sub>e</sub></th><th class="num">ε</th><th class="num">τ<sub>v</sub></th><th></th></tr></thead><tbody>${list.map((p) => `<tr><td><b>${esc(p.name)}</b><br><small class="muted">${esc(p.maker)}${p.sub === 'xclear' ? ' · extra-clair' : ''}</small></td><td class="num">${f2(p.e)}</td><td class="num">${f2(p.tau)} / ${f2(p.rho)} / ${f2(p.rhop)}</td><td class="num">${f2(p.eps)}</td><td class="num">${f2(p.tauv)}</td><td><button type="button" class="btn sm" data-bpick="${esc(p.id)}">Choisir</button></td></tr>`).join('')}</tbody></table></div>`;
+    const match = (p) => p.kind === kind && words.every((w) => norm(p.maker + ' ' + p.name + ' ' + (p.coating || '')).includes(w));
+    const mine = MINE.filter(match), pb = pub.products.filter(match);
+    let s = '';
+    if (mine.length) s += `<div class="sub-title" style="margin:6px 0">Mes produits (${mine.length})</div>${prodTable(mine.slice(0, 40))}`;
+    if (pub.state === 'idle' || pub.state === 'loading') s += '<p class="cap" style="margin:6px 0"><span class="bu-spin"></span> Chargement de la bibliothèque LBNL IGDB…</p>';
+    else if (pub.state === 'error') s += `<p class="note warn">La bibliothèque LBNL IGDB n’a pas pu être chargée (${esc(pub.err)}). Vérifier la connexion, puis <button type="button" class="btn sm" data-buact="libretry">réessayer</button>. Les produits personnels restent disponibles.</p>`;
+    else s += `<div class="sub-title" style="margin:6px 0">Bibliothèque LBNL IGDB${igdbVer()} — ${pb.length} produit${pb.length > 1 ? 's' : ''}${pb.length > 40 ? ' (40 premiers affichés, préciser la recherche)' : ''}</div>${pb.length ? prodTable(pb.slice(0, 40)) : ''}`;
+    return s + `<p class="cap" style="margin:6px 0 2px">${attribution()}. Valeurs intégrées calculées par l’IGSDB (méthode NFRC).</p>`;
   }
   function pickRow(i) {
     return `<tr class="bu-sub"><td></td><td colspan="5"><div style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="search" data-bpq value="${esc(pick.q)}" placeholder="Rechercher : fabricant, nom, couche, épaisseur (ex. planitherm 4, climaguard, cool-lite skn)" style="flex:1;text-align:left"><button type="button" class="btn sm ghost" data-buact="pickclose">Fermer</button></div><div id="buPick">${pickList(i)}</div></td></tr>`;
   }
   function libLine() {
-    const imp = '<label class="btn sm" style="cursor:pointer">Importer une bibliothèque .json<input type="file" accept=".json,application/json" data-buimp hidden></label>';
-    return LIB
-      ? `<p class="cap" style="margin:4px 0 0">Bibliothèque locale : <b>${LIB.products.length} produits</b> (${esc(LIB.source ? LIB.source.split(',')[0] : 'import')}${LIB.extracted ? ', extraite le ' + esc(LIB.extracted) : ''}) — conservée dans ce navigateur. ${imp} <button type="button" class="btn sm ghost" data-buact="libclear">Retirer</button></p>`
-      : `<p class="cap" style="margin:4px 0 0">Aucune bibliothèque de produits : ${imp} <span class="muted">(fichier produit en local par tools/igsdb-extract.ps1)</span></p>`;
+    const imp = '<label class="btn sm" style="cursor:pointer">Importer mes produits .json<input type="file" accept=".json,application/json" data-buimp hidden></label>';
+    const n = pub.state === 'ok' ? pub.products.length : pub.meta && pub.meta.count;
+    const head = n ? `Bibliothèque LBNL IGDB${igdbVer()} : <b>${n} produits</b>${pub.state === 'ok' ? ' chargés' : ' (chargés à la première recherche)'}` : 'Bibliothèque LBNL IGDB : chargée à la première recherche';
+    return `<div id="buLib" class="cap" style="margin:6px 0 0">${head} · mes produits : <b>${MINE.length}</b> ${imp}${MINE.length ? ' <button type="button" class="btn sm ghost" data-buact="libclear">Retirer mes produits</button>' : ''}<br><span class="muted">${attribution()}</span></div>`;
   }
 
   function rowsHtml() {
@@ -136,20 +186,20 @@
       const kind = `<select data-br="${i}:t">${opts(KINDS, x.t)}</select>`;
       let type = '', vals = '<span class="muted">—</span>', ep = `<input type="number" step="any" min="0" data-br="${i}:e" value="${esc(x.e)}" style="width:76px">`, extra = '';
       if (x.t === 'g') {
-        const gl = Object.entries(O.GLASS).map(([k, v]) => [k, v.label]).concat(LIB || x.glass === 'prod' ? [['prod', 'Produit de la bibliothèque…']] : []);
+        const gl = Object.entries(O.GLASS).map(([k, v]) => [k, v.label]).concat([['prod', 'Produit de la bibliothèque…']]);
         type = `<select data-br="${i}:glass">${opts(gl, x.glass)}</select>`;
-        if (x.glass === 'prod') vals = `${x.prod ? `<span title="${esc(x.prod.maker)}">${esc(x.prod.nom)}</span>` : '<span class="muted">à choisir</span>'} ${LIB ? b('pick', 'changer', 'Choisir un produit de la bibliothèque') : ''}`;
+        if (x.glass === 'prod') vals = `${x.prod ? `<span title="${esc(x.prod.maker)}">${esc(x.prod.nom)}</span>` : '<span class="muted">à choisir</span>'} ${b('pick', 'changer', 'Choisir un produit de la bibliothèque')}`;
       }
       else if (x.t === 'i') type = `<select data-br="${i}:mat">${opts(Object.entries(O.INTER).map(([k, v]) => [k, v.label]), x.mat)}</select>`;
       else if (x.t === 'c') type = `<select data-br="${i}:gas">${opts(Object.entries(O.GASES).map(([k, v]) => [k, v.label]), x.gas)}</select>`;
       else {
         type = `<select data-br="${i}:kind">${opts(Object.entries(O.COAT_KINDS), x.kind)}</select>`;
         const lib = O.COATS.filter((c) => c.kind === x.kind);
-        const vo = lib.map((c) => [c.id, c.nom]).concat(LIB || x.coat.src === 'lib' ? [['lib', 'Produit de la bibliothèque…']] : []).concat([['saisie', 'Saisie (fiche fabricant)']]);
+        const vo = lib.map((c) => [c.id, c.nom]).concat([['lib', 'Produit de la bibliothèque…']]).concat([['saisie', 'Saisie (fiche fabricant)']]);
         vals = `<select data-br="${i}:coat">${opts(vo, x.coat.src)}</select>`;
         ep = '<span class="muted">—</span>';
         if (x.coat.src === 'lib') {
-          extra = `<tr class="bu-sub"><td></td><td colspan="5"><p class="cap" style="margin:4px 0">${x.coat.id ? `<b>${esc(x.coat.nom)}</b> — ${esc(x.coat.maker)} · e = ${fmtG(x.coat.subE, 2)} mm${x.coat.subGlass === 'xclear' ? ' extra-clair' : ''} · τ<sub>e</sub> ${fmtG(x.coat.tau, 3)} · ρ<sub>e</sub> ${fmtG(x.coat.rho, 3)} (couche) · ρ′<sub>e</sub> ${fmtG(x.coat.rhop, 3)} (verre) · ε<sub>n</sub> ${fmtG(x.coat.eps, 3)}` : '<span class="muted">Produit à choisir.</span>'} ${LIB ? b('pick', 'changer', 'Choisir un produit de la bibliothèque') : ''}</p></td></tr>`;
+          extra = `<tr class="bu-sub"><td></td><td colspan="5"><p class="cap" style="margin:4px 0">${x.coat.id ? `<b>${esc(x.coat.nom)}</b> — ${esc(x.coat.maker)} · e = ${fmtG(x.coat.subE, 2)} mm${x.coat.subGlass === 'xclear' ? ' extra-clair' : ''} · τ<sub>e</sub> ${fmtG(x.coat.tau, 3)} · ρ<sub>e</sub> ${fmtG(x.coat.rho, 3)} (couche) · ρ′<sub>e</sub> ${fmtG(x.coat.rhop, 3)} (verre) · ε<sub>n</sub> ${fmtG(x.coat.eps, 3)}` : '<span class="muted">Produit à choisir.</span>'} ${b('pick', 'changer', 'Choisir un produit de la bibliothèque')}</p></td></tr>`;
         }
         if (x.coat.src === 'saisie') {
           const ci = (k, l, t) => `<label class="field" title="${esc(t)}"><span>${l}</span><input type="number" step="0.01" min="0" max="1" data-br="${i}:c.${k}" value="${esc(x.coat[k])}"></label>`;
@@ -160,7 +210,7 @@
       const f = x.t === 'k' ? faceOf(rows, i) : null;
       const tag = `${NAMES[x.t]} ${++cnt[x.t]}${x.t === 'k' ? (f ? ` <small>(#${f})</small>` : ' <small>(feuilleté)</small>') : i === 0 ? ' <small>(ext.)</small>' : i === n - 1 ? ' <small>(int.)</small>' : ''}`;
       return `<tr><td class="rowh">${tag}</td><td>${kind}</td><td>${type}</td><td>${vals}</td><td>${ep}</td>
-        <td style="white-space:nowrap">${plus(i, 'Insérer un élément en dessous')}${b('up', '↑', 'Monter', i === 0)}${b('down', '↓', 'Descendre', i === n - 1)}${b('del', '✕', 'Supprimer', n <= 1)}</td></tr>${extra}${pick.row === i && LIB ? pickRow(i) : ''}`;
+        <td style="white-space:nowrap">${plus(i, 'Insérer un élément en dessous')}${b('up', '↑', 'Monter', i === 0)}${b('down', '↓', 'Descendre', i === n - 1)}${b('del', '✕', 'Supprimer', n <= 1)}</td></tr>${extra}${pick.row === i ? pickRow(i) : ''}`;
     }).join('');
     return `<div class="tbl-wrap"><table class="grid sc-comp"><thead><tr><th class="rowh">Élément</th><th>Nature</th><th>Type</th><th>Valeurs</th><th>Épaisseur [mm]</th><th></th></tr></thead><tbody>${body}</tbody></table></div>
       <div style="display:flex;align-items:center;gap:8px;margin:8px 0 4px">${plus(n - 1, 'Ajouter un élément')}<span class="muted" style="font-size:12.5px">Ajouter un élément</span></div>
@@ -186,6 +236,8 @@
       <div class="sc-out" id="buOut"></div></div>
     </div>`;
     refresh();
+    metaLoad();                                   // nombre de produits et version de la base (petit fichier)
+    if (pick.row != null) pubLoad();              // bibliothèque complète : seulement quand le sélecteur est ouvert
   }
 
   function refresh() {
@@ -206,7 +258,7 @@
         ${esc(O.FILL_NOTE)}<br>
         Propriétés des composants calculées à partir des éléments (valeurs intégrées, incidence normale) : réflexion de 4,4 % par interface air / verre, absorption exponentielle dans le verre et l’intercalaire, aucune réflexion entre verre et intercalaire, réflexions multiples entre éléments. Verre clair et extra-clair calés sur ${esc(O.SOURCES.euroglas)} ; intercalaire calé sur ${esc(O.SOURCES.guardian)} (SentryGlas et EVA : même absorption faute de données) ; ε<sub>n</sub> = 0,89 sans couche.<br>
         Couche : film déduit des valeurs du verre à couche (τ<sub>e</sub>, ρ<sub>e</sub>, ρ′<sub>e</sub>) sur la feuille qui la porte (ou sur le substrat du produit de bibliothèque), puis recombiné avec le verre réel ; une couche au contact de l’intercalaire garde ses propriétés de surface (approximation).<br>
-        Produits de bibliothèque (IGSDB, LBNL) : valeurs intégrées calculées par l’IGSDB selon la méthode NFRC (spectre solaire différent de la NF EN 410, écart usuel de l’ordre de 0,01 à 0,02 sur τ<sub>e</sub>) ; émissivités hémisphériques converties en ε<sub>n</sub> (inversion de l’éq. 9) ; verre de bibliothèque : absorption déduite de son τ<sub>e</sub>, appliquée à l’épaisseur saisie.<br>
+        Bibliothèque : ${attribution()} (${esc(pub.meta && pub.meta.count ? pub.meta.count + ' produits' : 'verriers européens et produits génériques')}, extraits de l’IGSDB) ; produits personnels ajoutés dans ce navigateur. Valeurs intégrées calculées par l’IGSDB selon la méthode NFRC (spectre solaire différent de la NF EN 410, écart usuel de l’ordre de 0,01 à 0,02 sur τ<sub>e</sub>) ; émissivités hémisphériques converties en ε<sub>n</sub> (inversion de l’éq. 9) ; verre de bibliothèque : absorption déduite de son τ<sub>e</sub>, appliquée à l’épaisseur saisie.<br>
         NF P 78-470 (2015) § 7 à 9 : régime permanent, verre isotherme dans son épaisseur, température de lame = moyenne des deux verres qui la bordent. Gaz : annexe A (identique à la NF EN 673:2024), mélange gaz / air par fractions volumiques (NF EN 673 éq. 10). Éq. (5) : dénominateur (1 − ρ′₁ρ₂)(1 − ρ′₂ρ₃) − τ₂²ρ′₁ρ₃ (coquille dans la forme imprimée).<br>
         Domaine : doubles et triples vitrages (un composant seul : α<sub>e</sub> = α) ; pas de store ni de protection solaire (NF P 78-477-1). Précision annoncée par la norme : ± 1 °C ; les valeurs intégrées peuvent s’écarter du calcul spectral de plusieurs degrés.</div></details>`;
     if (!R.valid) return `${R.warnings.map((x) => `<p class="note warn">${sub(x)}</p>`).join('')}${hyp}`;
@@ -293,11 +345,15 @@
         const fr = new FileReader();
         fr.onload = () => {
           try {
-            const j = JSON.parse(fr.result), ps = (j.products || []).filter((p) => p && p.id && (p.kind === 'coated' || p.kind === 'glass') && [p.tau, p.rho, p.rhop, p.eps, p.e].every((v) => Number.isFinite(+v)));
+            // produits au format Lamina (kind, tau, rho…) ou enregistrements IGSDB : ajoutés à « mes produits », sans toucher à la bibliothèque publiée
+            const j = JSON.parse(fr.result), arr = Array.isArray(j) ? j : (j.products || []);
+            const ps = arr.map((p) => (p && p.integrated_spectral_averages_summary ? fromIgsdb(p, true)
+              : Object.assign({}, p, { mine: true, id: String((p && p.id) || '').startsWith('mine-') ? p.id : 'mine-' + ((p && p.id) || Math.random().toString(36).slice(2, 9)) }))).filter(okProd);
             if (!ps.length) throw new Error('vide');
-            const ok = libSave({ schema: j.schema, source: j.source || '', url: j.url || '', extracted: j.extracted || '', products: ps });
-            A().toast(ok ? `${ps.length} produits importés dans ce navigateur` : 'Stockage du navigateur plein : bibliothèque non importée');
-          } catch (err) { A().toast('Fichier non reconnu (bibliothèque Lamina attendue)'); }
+            const ids = new Set(ps.map((p) => p.id));
+            MINE = MINE.filter((p) => !ids.has(p.id)).concat(ps);
+            A().toast(mineSave() ? `${ps.length} produit${ps.length > 1 ? 's' : ''} ajouté${ps.length > 1 ? 's' : ''} à « mes produits » (${MINE.length} au total)` : 'Stockage du navigateur plein : produits non enregistrés');
+          } catch (err) { A().toast('Fichier non reconnu (produits Lamina ou IGSDB attendus)'); }
           const y = window.scrollY; render(app); window.scrollTo(0, y);
         };
         fr.readAsText(t.files[0]);
@@ -318,7 +374,7 @@
       const t = e.target; if (!mine(t)) return;
       const pk = t.closest('[data-bpick]');
       if (pk) {
-        const x = st.rows[pick.row], p = LIB && LIB.products.find((q) => q.id === pk.dataset.bpick);
+        const x = st.rows[pick.row], p = MINE.concat(pub.products).find((q) => q.id === pk.dataset.bpick);
         if (x && p) {
           if (x.t === 'k') x.coat = { src: 'lib', id: p.id, nom: p.name, maker: p.maker, tau: +p.tau, rho: +p.rho, rhop: +p.rhop, eps: O.epsNormal(+p.eps), subGlass: p.sub === 'xclear' ? 'xclear' : 'clear', subE: +p.e };
           else if (x.t === 'g') { x.glass = 'prod'; x.prod = { id: p.id, nom: p.name, maker: p.maker, k: O.kFromPane(+p.tau, +p.e) }; x.e = Math.round(+p.e * 2) / 2; }
@@ -336,7 +392,8 @@
       else if (a === 'del' && L.length > 1) { L.splice(i, 1); rerender(); }
       else if (a === 'pick') { pick.row = i; pick.q = ''; const y2 = window.scrollY; render(app); window.scrollTo(0, y2); const q = $('[data-bpq]'); if (q) q.focus(); }
       else if (a === 'pickclose') { pick.row = null; const y2 = window.scrollY; render(app); window.scrollTo(0, y2); }
-      else if (a === 'libclear') { if (!(await A().confirmBox('Retirer la bibliothèque', 'Retirer la bibliothèque de produits de ce navigateur ? Les produits déjà choisis dans les compositions restent en place.'))) return; try { localStorage.removeItem(LIBKEY); } catch (er) { /* ignore */ } LIB = null; pick.row = null; const y2 = window.scrollY; render(app); window.scrollTo(0, y2); }
+      else if (a === 'libretry') { pub.state = 'idle'; pubLoad(); refreshLib(); }
+      else if (a === 'libclear') { if (!(await A().confirmBox('Retirer mes produits', `Retirer les ${MINE.length} produits personnels de ce navigateur ? La bibliothèque LBNL IGDB reste disponible, et les produits déjà choisis dans les compositions restent en place.`))) return; MINE = []; mineSave(); const y2 = window.scrollY; render(app); window.scrollTo(0, y2); }
       else if (a === 'view') { st.view = b.dataset.v; persist(); refresh(); }
       else if (a === 'svg' || a === 'png') {
         const { B, R } = calc(st); if (!B.ok) return;
